@@ -120,13 +120,13 @@ let log: Input[] = [];
 let queue: Act[] = [], quietUntil = 0, muted = store.get('muted') === 1;
 
 const chips = Object.fromEntries((Object.keys(GOT) as Power[]).map((k) => { const c = document.createElement('div'); c.className = 'chip'; c.dataset.power = k; c.textContent = GOT[k][0]; c.hidden = true; $('powers').append(c); return [k, c]; })) as unknown as Record<Power, HTMLElement>;
-/** The special: a big diamond by his thumb. It fills with loot, then says what to do. Tapping it once works as well as a double tap. */
+/** The special: a big diamond by his thumb. It fills with loot, then says what to do. It only shows: a double tap anywhere uses it. */
 let filled = -1;
 function special() {
   const el = $('special'), c = CLASS[cls], on = sim.bonk > 0 ? sim.bonk / BONK : sim.scan > 0 ? sim.scan / SCAN : sim.ram > 0 ? sim.ram / RAM : sim.zip > 0 ? sim.zip / ZIP : sim.gun > 0 ? sim.gun / GUN : 0, state = !sim.cls ? 'off' : on ? 'on' : sim.charged ? 'full' : 'fill', at = Math.min(CHARGE, sim.charge);
   if (el.dataset.state !== state || el.dataset.cls !== cls || filled !== at) {
     const grew = state !== 'on' && at > filled && filled >= 0; filled = at; el.dataset.state = state; el.dataset.cls = cls; el.hidden = state === 'off';
-    el.querySelector('b')!.textContent = c.verb; el.querySelector('span')!.textContent = state === 'full' ? 'Ready!' : state === 'on' ? '' : `${at}/${CHARGE}`; el.querySelector('em')!.textContent = state === 'full' ? (touch ? 'Double tap!' : 'Press E!') : '';
+    el.querySelector('b')!.textContent = c.verb; el.querySelector('span')!.textContent = state === 'full' ? 'Ready!' : state === 'on' ? '' : `${at}/${CHARGE}`; el.querySelector('em')!.textContent = state === 'full' ? (touch ? 'Double tap anywhere!' : 'Press E!') : '';
     if (grew) { const d = el.firstElementChild!; d.classList.remove('up'); void (d as HTMLElement).offsetWidth; d.classList.add('up'); }
   }
   el.style.setProperty('--k', (on || at / CHARGE).toFixed(3)); document.body.classList.toggle('scan', mode === 'run' && sim.scan > 0);
@@ -158,7 +158,7 @@ const TEACH: Record<Skill, { move: string; key: string; title: string; why: [tou
   slide: { move: 'down', key: '↓', title: 'Slide', why: ['Gap underneath? Swipe down.', 'Gap underneath? Press down.'] },
   grab: { move: 'side', key: '← →', title: 'Grab it', why: ['Gold ring means take it. Swipe over.', 'Gold ring means take it. Move over.'] },
   shoot: { move: 'tap', key: 'Space', title: 'Squirt it', why: ['Blue target? Tap anywhere.', 'Blue target? Press Space or click.'] },
-  special: { move: 'taps', key: 'E', title: 'Use your special', why: ['Loot fills the diamond. When it turns gold, double tap!', 'Loot fills the diamond. When it turns gold, press E!'] },
+  special: { move: 'taps', key: 'E', title: 'Use your special', why: ['Loot fills the diamond. When it turns gold, double tap anywhere!', 'Loot fills the diamond. When it turns gold, press E!'] },
 };
 function teach(skill: Skill | null) {
   if (skill === taught) return; const el = $('teach'), was = taught; taught = skill; el.hidden = !skill; $('ammo').classList.toggle('on', skill === 'shoot' || (was === 'shoot' && !!lesson));
@@ -273,7 +273,7 @@ function tick() {
     else if (e.t === 'repelled') { snd.mood(null); snd.sfx.power(); pop(`INVASION SURVIVED! +${e.points}`); }
     else if (e.t === 'fall') { radio('WHO TOOK THE FLOOR?!', 1.8); snd.say('scream', 0.05); snd.sfx.fall(); }
     else if (e.t === 'crater') { if (!lesson) placard(legAt(sim.dist) + 1, true); snd.sfx.thud(); view.bump(0.9); view.burst('forms', sim.lane, sim.dist + 1, clock, [0x6b5138, 0x4a3828, 0x8a6b48]); navigator.vibrate?.(50); }
-    else if (e.t === 'charged') { snd.sfx.charged(); if (!lesson && clock > quietUntil - 0.6) radio(`${touch ? 'DOUBLE TAP' : 'PRESS E'} TO ${CLASS[cls].verb.toUpperCase()}!`, 1.6); }
+    else if (e.t === 'charged') { snd.sfx.charged(); if (!lesson && clock > quietUntil - 0.6) radio(`${touch ? 'DOUBLE TAP ANYWHERE' : 'PRESS E'} TO ${CLASS[cls].verb.toUpperCase()}!`, 1.6); }
     else if (e.t === 'special') { snd.sfx.special(e.cls); radio(CLASS[e.cls].shout, 1.8); if (e.cls === 'tactical') view.ring('scan', clock); else if (e.cls === 'assault') view.boost(clock); view.bump(0.3); navigator.vibrate?.(40); }
     else if (e.t === 'plate') { ouch(); snd.sfx.plate(); view.unplate(sim.x, sim.y, clock); tried('heavy'); view.bump(0.8); pop('SPARE CHEST OFF!'); radio('THAT IS WHY WE PACK TWO!', 2); navigator.vibrate?.(60); }
     else if (e.t === 'jump2') { snd.sfx.jump2(); view.leap(clock); view.bump(0.25); pop('DOUBLE JUMP!'); tried('assault'); }
@@ -312,7 +312,7 @@ function advance(dt: number) {
   } else view.title(clock, dt);
 }
 
-function setPaused(p: boolean) { if (mode !== 'run' || p === paused) return; paused = p; acc = 0; queue = []; snd.suspend(p); $('about').hidden = !!lesson; $('p-how').textContent = `Fill the diamond with loot, then ${touch ? 'double tap' : 'press E'}.`; show(); }
+function setPaused(p: boolean) { if (mode !== 'run' || p === paused) return; paused = p; acc = 0; queue = []; snd.suspend(p); $('about').hidden = !!lesson; $('p-how').textContent = `Fill the diamond with loot, then ${touch ? 'double tap anywhere' : 'press E'}.`; show(); }
 function act(a: Act) {
   if (lesson) { if (mode === 'run' && !paused && !lesson.act(a)) { const t = $('teach'); t.classList.remove('no'); void t.offsetWidth; t.classList.add('no'); } return; }
   if (mode === 'run' && !paused && queue.length < 3) queue.push(a);
@@ -340,21 +340,30 @@ addEventListener('keydown', (e) => {
   if (e.code in KEYS) { e.preventDefault(); if (e.repeat) return; if (mode === 'run' && !paused) act(KEYS[e.code]); else if (mode === 'title' && (KEYS[e.code] === Act.Left || KEYS[e.code] === Act.Right)) choose(KEYS[e.code] === Act.Left ? -1 : 1); else if (e.code === 'Space' && (mode !== 'dead' || deadFor > MASH)) go(); }
   else if (e.code === 'Enter' && !e.repeat) go();
 });
-// Swipes count as soon as the finger has moved far enough, not when it lifts. A touch that never moved is a tap: squirt.
-/** When the last tap was: a second one right after it uses the special, if that is ready. */
+// Swipes count as soon as the finger has moved far enough, wherever it started. A short flick counts when it lifts. Only a touch that stayed put is a tap: squirt.
+const SWIPE = 22, FLICK = 10;
+/** When the last tap was: a second one right after it, anywhere, uses the special if that is ready. The diamond itself is no button: it sits under the thumb. */
 let tapped = -9999;
-let from: { x: number; y: number; used: boolean; id: number } | null = null;
+/** Every finger on the glass, so that a resting thumb never swallows the other one's swipe. */
+const fingers = new Map<number, { x: number; y: number; used: boolean }>();
 /** Touching these never steers, shoots or starts a run. */
 const OFF = 'button, #board, #glory';
-addEventListener('pointerdown', (e) => { if ((e.target as HTMLElement).closest(OFF)) return; from = { x: e.clientX, y: e.clientY, used: mode !== 'run' || paused, id: e.pointerId }; });
+const swipe = (dx: number, dy: number) => { tapped = -9999; act(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? Act.Left : Act.Right) : dy < 0 ? Act.Jump : Act.Slide); };
+addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest(OFF)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, used: mode !== 'run' || paused }); });
 addEventListener('pointermove', (e) => {
-  if (!from || from.used || from.id !== e.pointerId) return;
-  const dx = e.clientX - from.x, dy = e.clientY - from.y; if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
-  act(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? Act.Left : Act.Right) : dy < 0 ? Act.Jump : Act.Slide); from.used = true;
+  const from = fingers.get(e.pointerId); if (!from || from.used) return;
+  const dx = e.clientX - from.x, dy = e.clientY - from.y; if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE) return;
+  from.used = true; swipe(dx, dy);
 });
-addEventListener('pointerup', (e) => { if (!(e.target as HTMLElement).closest(OFF) && from) { if (mode === 'title') { const dx = e.clientX - from.x; if (Math.abs(dx) > 40) choose(dx < 0 ? 1 : -1); }
-  else if (from.used) { if (mode !== 'dead' || reported || Math.hypot(e.clientX - from.x, e.clientY - from.y) < 22) go(); } else { const quick = e.timeStamp - tapped < 340; tapped = quick ? -9999 : e.timeStamp; act(sim.charged && (quick || (e.target as HTMLElement).closest('#special')) ? Act.Special : Act.Fire); } } from = null; });
-addEventListener('pointercancel', () => { from = null; });
+addEventListener('pointerup', (e) => {
+  const from = fingers.get(e.pointerId); fingers.delete(e.pointerId); if (!from || (e.target as HTMLElement).closest(OFF)) return;
+  const dx = e.clientX - from.x, dy = e.clientY - from.y;
+  if (mode === 'title') { if (Math.abs(dx) > 40) choose(dx < 0 ? 1 : -1); }
+  else if (from.used) { if (mode !== 'dead' || reported || Math.hypot(dx, dy) < SWIPE) go(); }
+  else if (Math.max(Math.abs(dx), Math.abs(dy)) >= FLICK) swipe(dx, dy);
+  else { const quick = e.timeStamp - tapped < 340; tapped = quick ? -9999 : e.timeStamp; act(sim.charged && quick ? Act.Special : Act.Fire); }
+});
+addEventListener('pointercancel', (e) => { fingers.delete(e.pointerId); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 addEventListener('blur', () => setPaused(true));
 addEventListener('resize', () => { view.resize(); lineup(); }); new ResizeObserver(lineup).observe($('line'));
