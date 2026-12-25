@@ -36,13 +36,19 @@ var CLASSES = [
 	"vanguard",
 	"heavy"
 ];
-var OLD_ZIP = 84;
+var OLD_ZIP = 84, OLD_SHIELD = 500, OLD_SCAN = 480;
+/** Ticks: how long a swipe keeps the scan's hands off, and how long nothing hurts once it is over. */
+var HANDS_ON = 40, HANDOVER = 60;
+/** What the Tactical has left of his combo after a hit. */
+var KEEPS = .5;
 var ZIP_RATE = 2.3, GUN_REACH = 34, GUN_EVERY = 4;
 /** How fast he changes lane, compared with the rest. */
 var NIMBLE = {
 	vanguard: 1.6,
 	heavy: .8
 };
+/** Metres: how far he runs before the shield is ready again. */
+var SHIELD_EVERY = 1500;
 /** Ticks between two bonks, and how many seconds of running each one clears. */
 var BONK_EVERY = 60, BONK_CLEARS = 1.3, KICK_CLEARS = 1.3, LEAP_V = 11.5, SLAM_V = -34;
 /** How long each lasts, in ticks. The watch slows the clock itself, so its ticks last nearly twice as long. */
@@ -320,10 +326,9 @@ var Sim = class {
 	wayAt = 0;
 	/** Without a class there are no perks and no special: that is the tutorial, until its last lesson. */
 	cls;
-	/** Plays by the rules from before the grapple grew. */
-	old;
-	constructor(seed, cls = null, rules = 2) {
-		this.old = rules < 2;
+	rules;
+	constructor(seed, cls = null, rules = 3) {
+		this.rules = rules;
 		this.cls = cls;
 		this.plate = cls === "heavy";
 		this.seed = seed >>> 0;
@@ -359,7 +364,19 @@ var Sim = class {
 	}
 	/** Loot from every lane comes to him. */
 	get pulling() {
-		return this.power.magnet > 0 || this.zip > 0 && !this.old;
+		return this.power.magnet > 0 || this.zip > 0 && this.rules > 1;
+	}
+	/** Metres until the shield is ready again. */
+	get shieldEvery() {
+		return this.rules < 3 ? OLD_SHIELD : SHIELD_EVERY;
+	}
+	/** Ticks a scan lasts. */
+	get scanFor() {
+		return this.rules < 3 ? OLD_SCAN : 360;
+	}
+	/** The scan is running for him. */
+	get steering() {
+		return this.scan > 0 && this.rules > 2;
 	}
 	/** A special is running. */
 	get busy() {
@@ -403,8 +420,10 @@ var Sim = class {
 				tick: this.tick,
 				act
 			});
+			if (act < Act.Fire) this.handsOn = this.tick + HANDS_ON;
 			this.input(act);
 		}
+		this.steer();
 		this.move();
 		this.patrol();
 		this.collide();
@@ -451,11 +470,11 @@ var Sim = class {
 		if (this.cls === "bulwark") this.ram = 165;
 		else if (this.cls === "heavy") this.gun = 240;
 		else if (this.cls === "vanguard") {
-			this.zip = this.old ? OLD_ZIP : 120;
+			this.zip = this.rules < 2 ? OLD_ZIP : 120;
 			this.gap = this.leash;
 		} else if (this.cls === "assault") this.bonk = 300;
 		else {
-			this.scan = 480;
+			this.scan = this.scanFor;
 			this.plan();
 		}
 	}
@@ -464,7 +483,7 @@ var Sim = class {
 	* The rest of those rows is laid out early for this. That changes nothing about the course, which only depends on the seed.
 	*/
 	plan() {
-		const end = this.dist + speedAt(this.dist + 250) * 8 + 20;
+		const end = this.dist + speedAt(this.dist + 250) * (this.scanFor / 60) + 20;
 		while (this.nextZ < end) this.addRow();
 		const rows = this.rows.filter((r) => r.z + .95 > this.dist), at = (z, lane) => this.obstacles.find((o) => o.z === z && o.lane === lane && !o.done && !o.broken);
 		let best = [
@@ -503,6 +522,27 @@ var Sim = class {
 			lane: this.lane
 		}, ...best.reduce((a, b) => b.cost < a.cost ? b : a).steps];
 		this.wayAt = 1;
+	}
+	handsOn = 0;
+	/** While the scan runs, he takes the safe path himself. After a swipe he leaves the lane alone for a moment, unless that would hurt. None of this is in the log: a replay steers the same way. */
+	steer() {
+		if (!this.steering || this.falling) return;
+		const w = this.way[this.wayAt];
+		if (!w) return;
+		const ahead = (lane) => this.obstacles.find((o) => o.z === w.z && o.lane === lane && !o.done && !o.broken), secs = (o) => (o.z - SHAPE[o.kind].half - this.dist) / this.speed;
+		let o = ahead(this.lane);
+		if (!(this.tick < this.handsOn && !(o && SHAPE[o.kind].need === "switch" && secs(o) < .45)) && this.lane !== w.lane) {
+			this.input(w.lane < this.lane ? Act.Left : Act.Right);
+			o = ahead(this.lane);
+		}
+		if (!o || this.aloft) return;
+		const t = secs(o), need = SHAPE[o.kind].need;
+		if (this.y > 0) {
+			if (need === "slide" && t < .3 && this.vy > DROP_V) this.input(Act.Slide);
+			return;
+		}
+		if (need === "jump" && t < .2 && t > 0) this.input(Act.Jump);
+		else if (need === "slide" && t < .2 && this.slide < 8) this.input(Act.Slide);
 	}
 	/** Staying on the safe path builds the combo faster. */
 	follow() {
@@ -711,8 +751,9 @@ var Sim = class {
 			"zip",
 			"gun"
 		]) if (this[k] > 0 && --this[k] === 0) {
+			if (k === "scan" && this.rules > 2) this.safeTicks = Math.max(this.safeTicks, HANDOVER);
 			if (k === "ram" || k === "zip") this.safeTicks = Math.max(this.safeTicks, k === "zip" ? 60 : 45);
-			if (k === "zip" && !this.old && !this.power.toaster) {
+			if (k === "zip" && this.rules > 1 && !this.power.toaster) {
 				this.slamming = true;
 				this.vy = SLAM_V;
 			}
@@ -776,7 +817,7 @@ var Sim = class {
 				continue;
 			}
 			if (this.safeTicks <= 0 && this.shielded) {
-				this.shieldAt = this.dist + 500;
+				this.shieldAt = this.dist + this.shieldEvery;
 				this.safeTicks = GRACE_TICKS;
 				this.events.push({ t: "block" });
 			}
@@ -891,12 +932,12 @@ var Sim = class {
 			this.events.push({ t: "plate" });
 			return;
 		}
-		const lost = this.combo;
+		const kept = this.cls === "tactical" && this.rules > 2 ? Math.floor(this.combo * KEEPS) : 0, lost = this.combo - kept;
 		this.stage++;
 		this.gap = STUMBLE_GAP;
 		this.slow = 24;
 		this.safeTicks = GRACE_TICKS;
-		this.combo = 0;
+		this.combo = kept;
 		this.events.push({
 			t: "strip",
 			stage: this.stage,
@@ -1005,7 +1046,7 @@ var Sim = class {
 	}
 };
 /** Plays a recorded run again. This is what a server would do to check a score. */
-function replay(seed, log, ticks, cls = null, rules = 2) {
+function replay(seed, log, ticks, cls = null, rules = 3) {
 	const s = new Sim(seed, cls, rules);
 	let i = 0;
 	while (s.tick < ticks && !s.dead) {
@@ -1129,7 +1170,7 @@ function check(b) {
 			act
 		});
 	}
-	const s = replay(b.seed, log, b.ticks, cls, b.rules === void 0 ? 1 : b.rules === 2 ? 2 : fail400());
+	const s = replay(b.seed, log, b.ticks, cls, b.rules === void 0 ? 1 : whole(b.rules, 3) && b.rules > 0 ? b.rules : fail400());
 	if (!s.dead) throw new No(400, "that run never ended");
 	return {
 		cls,

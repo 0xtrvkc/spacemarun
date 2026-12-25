@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { STEPS, Tutorial, type Skill } from '../src/tutorial.ts';
-import { CHARGE, CLASSES, SHIELD_EVERY, holeFrom, Sim, Act, SHOTS, type Class, invasionAt, replay, POWERS, SHAPE, type Power } from '../src/sim.ts';
+import { RULES, CHARGE, CLASSES, SHIELD_EVERY, holeFrom, Sim, Act, SHOTS, type Class, invasionAt, replay, POWERS, SHAPE, type Power } from '../src/sim.ts';
 
 // A careful player who can only see the next row and has human-ish reflexes.
 function bot(s: Sim): Act[] {
@@ -160,22 +160,28 @@ for (let z = 0; z < 6000; z++) { const h = holeFrom(z); assert.ok(!invasionAt(h.
   { const s = new Sim(1); s.charge = CHARGE; s.step([Act.Special]); assert.equal(s.charge, CHARGE, 'the tutorial has no special'); }
   // Tactical
   { const s = new Sim(1, 'tactical'); s.obstacles = []; s.pickups = []; s.lootList = Array.from({ length: 20 }, (_, i) => ({ what: 'tooth' as const, id: i, lane: 1, z: 5 + i * 2, taken: false, high: false })); while (s.dist < 48) { s.obstacles = []; s.pickups = []; s.lootList = s.lootList.filter((l) => l.z < 46); s.step([]); } assert.equal(s.combo, 30, 'half as fast again'); assert.equal(s.charge, 20); }
-  // The scan: whoever follows the green line is never hit, from any lane at any moment, and the course stays the same.
+  // The scan: whoever follows the green line is never hit, and nor is he when he steers himself, from any lane at any moment, and the course stays the same.
   { let used = 0, rows = 0, paid = 0, combo = 0;
-    for (let seed = 1; seed <= 60; seed++) for (const start of [150, 700, 2500]) {
-      const s = new Sim(seed * 131, 'tactical'), plain = new Sim(seed * 131), course: string[] = [], other: string[] = []; const see = (q: Sim, to: string[]) => { for (const r of q.rows) { const k = r.z + ':' + r.safe; if (!to.includes(k)) to.push(k); } };
+    for (const rules of [2, RULES]) for (let seed = 1; seed <= 60; seed++) for (const start of [150, 700, 2500]) {
+      const s = new Sim(seed * 131, 'tactical', rules), plain = new Sim(seed * 131), course: string[] = [], other: string[] = []; const see = (q: Sim, to: string[]) => { for (const r of q.rows) { const k = r.z + ':' + r.safe; if (!to.includes(k)) to.push(k); } };
       while (s.dist < start + (seed % 23)) { s.step(bot(s)); see(s, course); } while (plain.dist < s.dist + 300) { plain.step(bot(plain)); see(plain, other); }
       if (s.y > 0) continue; for (const k of Object.keys(s.power) as Power[]) s.power[k] = 0;
       s.charge = CHARGE; const before = s.combo; s.step([Act.Special]); used++;
       while (s.scan > 0) {
-        const w = s.way[s.wayAt], acts: Act[] = []; if (w.lane !== s.lane) acts.push(w.lane < s.lane ? Act.Left : Act.Right);
+        const w = s.way[s.wayAt], acts: Act[] = []; if (rules > 2) { /* hands off */ } else if (w.lane !== s.lane) acts.push(w.lane < s.lane ? Act.Left : Act.Right);
         else if (w.o && !w.o.done && s.y <= 0) { const secs = (w.z - SHAPE[w.o.kind].half - s.dist) / s.speed; if (secs < 0.2 && secs > 0) { if (SHAPE[w.o.kind].need === 'jump') acts.push(Act.Jump); else if (s.slide < 8) acts.push(Act.Slide); } }
         s.pickups = []; s.step(acts); see(s, course); for (const e of s.events) if (e.t === 'path') paid++; assert(!s.events.some((e) => e.t === 'strip'), `safe path hurts: seed ${seed} at ${s.dist}`);
         if (s.scan > 0) assert(s.way[s.wayAt], 'the path lasts as long as the scan');
       }
-      rows += s.wayAt - 1; combo += s.combo - before; const cut = Math.min(course.length, other.length); assert(cut > 10); assert.deepEqual(course.slice(0, cut), other.slice(0, cut), 'same course');
+      rows += s.wayAt - 1; combo += s.combo - before;
+      // Whoever needs half a second to take over again is never hit straight away.
+      if (rules > 2) { const q = s; let i = 0; while (i++ < 150) { q.step(i < 30 ? [] : bot(q)); assert(!q.events.some((e) => e.t === 'strip'), `hit after the scan: seed ${seed} from ${start}`); } }
+      const cut = Math.min(course.length, other.length); assert(cut > 10); assert.deepEqual(course.slice(0, cut), other.slice(0, cut), 'same course');
     }
     assert(paid > rows * 0.98, 'steps pay, except one he was still moving towards when he started'); console.log('safe path:', used, 'scans,', (rows / used).toFixed(1), 'steps and', (combo / used).toFixed(0), 'combo each'); }
+  // A swipe still works while he steers himself, and he comes back to the path after it. A hit takes half the combo, or all of it by the old rules.
+  { let moved = 0, back = 0; for (let seed = 1; seed <= 40; seed++) { const s = new Sim(seed, 'tactical'); while (s.dist < 200 || s.y > 0) s.step(bot(s)); s.charge = CHARGE; s.step([Act.Special]); for (let i = 0; i < 60; i++) s.step([]); const to = s.lane === 0 ? Act.Right : Act.Left, was = s.lane; s.step([to]); if (s.lane !== was) moved++; for (let i = 0; i < 70; i++) s.step([]); if (s.lane === s.way[s.wayAt].lane) back++; } assert(moved >= 36, `swipes work: ${moved}`); assert.equal(back, 40); }
+  for (const [cls, rules, left] of [['tactical', RULES, 10], ['tactical', 2, 0], ['bulwark', RULES, 0]] as const) { const s = new Sim(1, cls, rules); s.shieldAt = 1e9; s.combo = 21; s.lootList = []; s.obstacles = [thing('forms', 1, 20, 1)]; while (s.dist < 24) { s.pickups = []; s.lootList = []; s.step([]); } assert.deepEqual([s.stage, s.combo], [1, left], cls + rules); }
   // Assault
   { const { s, log } = run('assault', [], 11, { 2: Act.Jump, 14: Act.Jump, 20: Act.Jump }); assert.equal(log.filter((e) => e === 'jump2').length, 1, 'one extra jump'); assert(s.y > 0); const one = run('assault', [], 11, { 2: Act.Jump }); assert.equal(one.s.y, 0); }
   // Two jumps clear whatever stands on the floor, with room for error. One jump never clears a tall thing, and nothing clears what hangs from the roof.
@@ -198,7 +204,7 @@ for (let z = 0; z < 6000; z++) { const h = holeFrom(z); assert.ok(!invasionAt(h.
     for (let i = 0; i < 360 && !end; i++) { s.lootList = []; s.pickups = []; s.obstacles = s.obstacles.filter((o) => o.id >= 4e6 && o.id < 5e6); s.step(i ? [] : [Act.Special]); for (const e of s.events) if (e.t === 'slam') { at.push(s.tick); assert.equal(e.n, at.length); } if (!s.busy) end = s.tick; }
     assert.equal(at.length, 5, 'five'); assert(at.every((t, i) => !i || Math.abs(t - at[i - 1] - 60) <= 1), 'one a second'); assert.equal(s.stage, 0, `bonks clear ${kind} from ${far}`); assert(end >= 299 && end <= 301);
   }
-  { const { log } = run('bulwark', [thing('forms', 1, 20, 1), thing('forms', 1, 30 + SHIELD_EVERY, 2)], 540, {}, false); assert.equal(log.filter((e) => e === 'block').length, 2); assert.equal(log.filter((e) => e === 'ready').length, 1); assert(!log.includes('strip')); }
+  { const { log } = run('bulwark', [thing('forms', 1, 20, 1), thing('forms', 1, 30 + SHIELD_EVERY, 2)], SHIELD_EVERY + 40, {}, false); assert.equal(log.filter((e) => e === 'block').length, 2); assert.equal(log.filter((e) => e === 'ready').length, 1); assert(!log.includes('strip')); }
   // Vanguard and Heavy
   for (const kind of Object.keys(SHAPE) as (keyof typeof SHAPE)[]) {
     const v = run('vanguard', [20, 32].map((z, i) => thing(kind, 1, z, i)), 40, { 2: Act.Special }); assert.equal(v.s.stage, 0, `grapple over ${kind}`);
@@ -220,7 +226,7 @@ for (let z = 0; z < 6000; z++) { const h = holeFrom(z); assert.ok(!invasionAt(h.
   for (const cls of [null, ...CLASSES]) {
     n = 1; const secs: number[] = [], pts: number[] = []; let used = 0; const good: number[] = [];
     for (let seed = 1; seed <= 300; seed++) {
-      const s = new Sim(seed, cls); while (!s.dead && s.tick < 36000) { const acts = clumsy(s); if (cls === 'assault' && s.y > 0 && s.vy < 0 && s.y > 0.5 && n % 97 === 0) acts.push(Act.Jump); if (s.charged && (n >>> 5) % 40 === 0) acts.push(Act.Special); s.step(acts); used += s.events.filter((e) => e.t === 'special').length; }
+      const s = new Sim(seed, cls); while (!s.dead && s.tick < 36000) { const acts = clumsy(s); if (s.steering) acts.length = 0; if (cls === 'assault' && s.y > 0 && s.vy < 0 && s.y > 0.5 && n % 97 === 0) acts.push(Act.Jump); if (s.charged && (n >>> 5) % 40 === 0) acts.push(Act.Special); s.step(acts); used += s.events.filter((e) => e.t === 'special').length; }
       secs.push(s.tick / 60); pts.push(s.score); if (seed <= 40) { const r = replay(seed, s.log, s.tick, cls); assert.deepEqual([r.score, r.dist], [s.score, s.dist]); }
       if (seed <= 12) { const q = new Sim(seed * 31, cls); let hits = 0; while (!q.dead && q.tick < 60 * 120) { const a = bot(q); if (q.charged && q.y <= 0) a.push(Act.Special); q.step(a); hits += q.events.filter((e) => e.t === 'strip').length; } good.push(q.score); assert.equal(q.dead, null); assert(hits <= 1, `${cls} careful bot was hit ${hits}`); }
     }

@@ -28,7 +28,7 @@ const FLY_V = 7;
 export const Act = { Left: 0, Right: 1, Jump: 2, Slide: 3, Fire: 4, Special: 5 } as const;
 export type Act = (typeof Act)[keyof typeof Act];
 /**
- * tactical: the combo grows half as fast again. Special: a scan. It shows the safe path, and following that builds the combo faster.
+ * tactical: the combo grows half as fast again, and a hit only takes part of it. Special: a scan. It shows the safe path and runs it for him, which builds the combo faster. A swipe takes over for a moment.
  * assault: jumps again in mid-air. Special: five hops with the hammer, one a second. Each breaks everything he would reach before the next.
  * bulwark: the shield eats one hit every so often. Special: charges through whatever is in his lane.
  * vanguard: changes lane faster. Special: a grapple hauls him over everything, well away from Gulp. Loot from every lane comes along, and he lands boots first: a kick that clears all lanes ahead.
@@ -39,15 +39,22 @@ export const CLASSES: readonly Class[] = ['tactical', 'assault', 'bulwark', 'van
 /** Things to pick up before the special is ready. */
 export const CHARGE = 24;
 /** Ticks: how long each special lasts. */
-export const BONK = 300, SCAN = 480, RAM = 165, ZIP = 120, GUN = 240;
-/** Which version of the rules a run was played by. A run from before the grapple grew has none, and is still judged by the old ones. */
-export const RULES = 2;
-const OLD_ZIP = 84;
+export const BONK = 300, SCAN = 360, RAM = 165, ZIP = 120, GUN = 240;
+/**
+ * Which version of the rules a run was played by. Older runs are still judged by their own.
+ * 1 (or none): before the grapple grew. 2: before the scan steered, a hit left the Tactical some combo, and the shield took longer.
+ */
+export const RULES = 3;
+const OLD_ZIP = 84, OLD_SHIELD = 500, OLD_SCAN = 480;
+/** Ticks: how long a swipe keeps the scan's hands off, and how long nothing hurts once it is over. */
+const HANDS_ON = 40, HANDOVER = 60;
+/** What the Tactical has left of his combo after a hit. */
+const KEEPS = 0.5;
 const ZIP_RATE = 2.3, GUN_REACH = 34, GUN_EVERY = 4;
 /** How fast he changes lane, compared with the rest. */
 const NIMBLE: Partial<Record<Class, number>> = { vanguard: 1.6, heavy: 0.8 };
 /** Metres: how far he runs before the shield is ready again. */
-export const SHIELD_EVERY = 500;
+export const SHIELD_EVERY = 1500;
 /** Ticks between two bonks, and how many seconds of running each one clears. */
 const BONK_EVERY = 60, BONK_CLEARS = 1.3, KICK_CLEARS = 1.3, LEAP_V = 11.5, SLAM_V = -34;
 export type Kind = 'forms' | 'vending' | 'snot' | 'gate' | 'pod' | 'grandad' | 'chain'
@@ -197,9 +204,8 @@ export class Sim {
 
   /** Without a class there are no perks and no special: that is the tutorial, until its last lesson. */
   cls: Class | null;
-  /** Plays by the rules from before the grapple grew. */
-  private old: boolean;
-  constructor(seed: number, cls: Class | null = null, rules = RULES) { this.old = rules < 2; this.cls = cls; this.plate = cls === 'heavy'; this.seed = seed >>> 0; this.rand = rng(seed); this.fill(); }
+  private rules: number;
+  constructor(seed: number, cls: Class | null = null, rules = RULES) { this.rules = rules; this.cls = cls; this.plate = cls === 'heavy'; this.seed = seed >>> 0; this.rand = rng(seed); this.fill(); }
 
   /** No holes in the floor. */
   flat = false;
@@ -215,7 +221,13 @@ export class Sim {
   /** Up out of reach of nearly everything. */
   get aloft() { return this.power.toaster > 0 || this.zip > 0; }
   /** Loot from every lane comes to him. */
-  get pulling() { return this.power.magnet > 0 || (this.zip > 0 && !this.old); }
+  get pulling() { return this.power.magnet > 0 || (this.zip > 0 && this.rules > 1); }
+  /** Metres until the shield is ready again. */
+  get shieldEvery() { return this.rules < 3 ? OLD_SHIELD : SHIELD_EVERY; }
+  /** Ticks a scan lasts. */
+  get scanFor() { return this.rules < 3 ? OLD_SCAN : SCAN; }
+  /** The scan is running for him. */
+  get steering() { return this.scan > 0 && this.rules > 2; }
   /** A special is running. */
   get busy() { return this.slamming || this.bonk > 0 || this.scan > 0 || this.ram > 0 || this.zip > 0 || this.gun > 0; }
   private get falling() { const h = this.flat ? null : holeFrom(this.dist); return !!h && this.dist > h.lip && this.dist < h.land; }
@@ -234,7 +246,8 @@ export class Sim {
   step(acts: readonly Act[] = []) {
     this.events = [];
     if (this.dead) return;
-    for (const act of acts) { this.log.push({ tick: this.tick, act }); this.input(act); }
+    for (const act of acts) { this.log.push({ tick: this.tick, act }); if (act < Act.Fire) this.handsOn = this.tick + HANDS_ON; this.input(act); }
+    this.steer();
     this.move();
     this.patrol();
     this.collide();
@@ -262,16 +275,16 @@ export class Sim {
     this.charge = 0; this.events.push({ t: 'special', cls: this.cls! });
     if (this.cls === 'bulwark') this.ram = RAM;
     else if (this.cls === 'heavy') this.gun = GUN;
-    else if (this.cls === 'vanguard') { this.zip = this.old ? OLD_ZIP : ZIP; this.gap = this.leash; }
+    else if (this.cls === 'vanguard') { this.zip = this.rules < 2 ? OLD_ZIP : ZIP; this.gap = this.leash; }
     else if (this.cls === 'assault') this.bonk = BONK;
-    else { this.scan = SCAN; this.plan(); }
+    else { this.scan = this.scanFor; this.plan(); }
   }
   /**
    * The scan's safe path: for every row until it ends, the lane with the least to do. It starts where he is.
    * The rest of those rows is laid out early for this. That changes nothing about the course, which only depends on the seed.
    */
   private plan() {
-    const end = this.dist + speedAt(this.dist + 250) * (SCAN / HZ) + 20; while (this.nextZ < end) this.addRow();
+    const end = this.dist + speedAt(this.dist + 250) * (this.scanFor / HZ) + 20; while (this.nextZ < end) this.addRow();
     const rows = this.rows.filter((r) => r.z + 0.95 > this.dist), at = (z: number, lane: number) => this.obstacles.find((o) => o.z === z && o.lane === lane && !o.done && !o.broken);
     let best = [0, 1, 2].map((lane) => ({ cost: lane === this.lane ? 0 : 1e6, steps: [] as Step[] }));
     rows.forEach((r, i) => {
@@ -283,6 +296,18 @@ export class Sim {
       });
     });
     this.way = [{ z: this.dist, lane: this.lane }, ...best.reduce((a, b) => (b.cost < a.cost ? b : a)).steps]; this.wayAt = 1;
+  }
+  private handsOn = 0;
+  /** While the scan runs, he takes the safe path himself. After a swipe he leaves the lane alone for a moment, unless that would hurt. None of this is in the log: a replay steers the same way. */
+  private steer() {
+    if (!this.steering || this.falling) return;
+    const w = this.way[this.wayAt]; if (!w) return;
+    const ahead = (lane: number) => this.obstacles.find((o) => o.z === w.z && o.lane === lane && !o.done && !o.broken), secs = (o: Obstacle) => (o.z - SHAPE[o.kind].half - this.dist) / this.speed;
+    let o = ahead(this.lane); const his = this.tick < this.handsOn && !(o && SHAPE[o.kind].need === 'switch' && secs(o) < 0.45);
+    if (!his && this.lane !== w.lane) { this.input(w.lane < this.lane ? Act.Left : Act.Right); o = ahead(this.lane); }
+    if (!o || this.aloft) return; const t = secs(o), need = SHAPE[o.kind].need;
+    if (this.y > 0) { if (need === 'slide' && t < 0.3 && this.vy > DROP_V) this.input(Act.Slide); return; } // his own jump: down in time to duck
+    if (need === 'jump' && t < 0.2 && t > 0) this.input(Act.Jump); else if (need === 'slide' && t < 0.2 && this.slide < 8) this.input(Act.Slide);
   }
   /** Staying on the safe path builds the combo faster. */
   private follow() {
@@ -368,7 +393,7 @@ export class Sim {
       if (k === 'toaster' || k === 'beer') this.safeTicks = Math.max(this.safeTicks, 60); // a fair landing
       this.events.push({ t: 'fade', what: k });
     }
-    for (const k of ['scan', 'ram', 'zip', 'gun'] as const) if (this[k] > 0 && --this[k] === 0) { if (k === 'ram' || k === 'zip') this.safeTicks = Math.max(this.safeTicks, k === 'zip' ? 60 : 45); if (k === 'zip' && !this.old && !this.power.toaster) { this.slamming = true; this.vy = SLAM_V; } this.events.push({ t: 'done' }); }
+    for (const k of ['scan', 'ram', 'zip', 'gun'] as const) if (this[k] > 0 && --this[k] === 0) { if (k === 'scan' && this.rules > 2) this.safeTicks = Math.max(this.safeTicks, HANDOVER); if (k === 'ram' || k === 'zip') this.safeTicks = Math.max(this.safeTicks, k === 'zip' ? 60 : 45); if (k === 'zip' && this.rules > 1 && !this.power.toaster) { this.slamming = true; this.vy = SLAM_V; } this.events.push({ t: 'done' }); }
     const tx = laneX(this.lane), dx = tx - this.x, side = LANE_STEP * ((this.cls && NIMBLE[this.cls]) || 1);
     this.x = Math.abs(dx) <= side ? tx : this.x + (dx > 0 ? side : -side);
     const was = this.dist; this.dist += this.speed / HZ; if (this.cls === 'bulwark' && was < this.shieldAt && this.shielded) this.events.push({ t: 'ready' });
@@ -391,7 +416,7 @@ export class Sim {
       if (o.hit || this.y >= s.top || top <= s.bottom) continue;
       o.hit = true;
       if (this.smashing) { o.broken = true; this.earn(25); this.events.push({ t: 'crash', kind: o.kind, lane: o.lane, z: o.z }); continue; }
-      if (this.safeTicks <= 0 && this.shielded) { this.shieldAt = this.dist + SHIELD_EVERY; this.safeTicks = GRACE_TICKS; this.events.push({ t: 'block' }); }
+      if (this.safeTicks <= 0 && this.shielded) { this.shieldAt = this.dist + this.shieldEvery; this.safeTicks = GRACE_TICKS; this.events.push({ t: 'block' }); }
       if (this.safeTicks <= 0 && this.power.halo > 0) { this.power.halo = 0; this.safeTicks = GRACE_TICKS; this.events.push({ t: 'saved' }); }
       const last = this.safeTicks <= 0 && this.stage >= LAYERS; if (last) this.killer = o.kind;
       if (last && o.kind === 'vending') { this.lane = o.lane; this.dist = Math.min(this.dist, o.z - reach); this.die('vending'); return; }
@@ -435,7 +460,7 @@ export class Sim {
   private strip() {
     if (this.safeTicks > 0) return;
     if (this.plate) { this.plate = false; this.gap = Math.min(this.gap, SAFE_GAP * 0.5); this.slow = 24; this.safeTicks = GRACE_TICKS; this.combo = 0; this.events.push({ t: 'plate' }); return; }
-    const lost = this.combo; this.stage++; this.gap = STUMBLE_GAP; this.slow = 24; this.safeTicks = GRACE_TICKS; this.combo = 0;
+    const kept = this.cls === 'tactical' && this.rules > 2 ? Math.floor(this.combo * KEEPS) : 0, lost = this.combo - kept; this.stage++; this.gap = STUMBLE_GAP; this.slow = 24; this.safeTicks = GRACE_TICKS; this.combo = kept;
     this.events.push({ t: 'strip', stage: this.stage, lost });
   }
 

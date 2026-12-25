@@ -12,7 +12,7 @@ import { order } from './order';
 import { unpack } from './forge';
 import { ready } from './surface';
 import { board, overall, playerName, setName, submit, type Board, type Row } from './board';
-import { RULES, SHIELD_EVERY, BONK, Act, CHARGE, CLASSES, GUN, HZ, RAM, SCAN, ZIP, LAYERS, POWERS, SHOTS, Sim, type Class, type Input, type Death, type Faction, type Kind, type Power, type Treasure } from './sim';
+import { RULES, BONK, Act, CHARGE, CLASSES, GUN, HZ, RAM, SCAN, ZIP, LAYERS, POWERS, SHOTS, Sim, type Class, type Input, type Death, type Faction, type Kind, type Power, type Treasure } from './sim';
 import { Tutorial, type Skill } from './tutorial';
 import { View } from './view';
 import * as snd from './audio';
@@ -65,9 +65,9 @@ const RAID: Record<Faction, { name: string; panic: string; taunts: readonly stri
 const met = new Set<Kind>();
 /** The classes. All of them can be played from the start. */
 const CLASS: Record<Class, { name: string; tag: string; perk: string; move: string; verb: string; shout: string }> = {
-  tactical: { name: 'Tactical', tag: 'Fast combo', perk: 'Combo grows faster.', move: 'Scan: shows the safe path. Follow it to grow the combo.', verb: 'Scan', shout: 'SCANNING! FOLLOW THE GREEN LINE!' },
+  tactical: { name: 'Tactical', tag: 'Fast combo', perk: 'Combo grows faster. A hit only takes half.', move: 'Scan: he dodges by himself for 6 seconds. You just shoot.', verb: 'Scan', shout: 'HANDS OFF! JUST SHOOT!' },
   assault: { name: 'Assault', tag: 'Double jump', perk: 'Jumps twice, right over tall things.', move: 'Bonk: five hammer slams that clear every lane.', verb: 'Bonk', shout: 'HAMMER TIME!' },
-  bulwark: { name: 'Bulwark', tag: 'Free shield', perk: 'Shield blocks a hit every 500 m.', move: 'Charge: smashes straight through.', verb: 'Charge', shout: 'EXCUSE ME! PARDON! COMING THROUGH!' },
+  bulwark: { name: 'Bulwark', tag: 'Free shield', perk: 'Shield blocks a hit every 1,500 m.', move: 'Charge: smashes straight through.', verb: 'Charge', shout: 'EXCUSE ME! PARDON! COMING THROUGH!' },
   vanguard: { name: 'Vanguard', tag: 'Quick feet', perk: 'Changes lane faster.', move: 'Grapple: flies over everything, grabs all the loot, lands with a kick.', verb: 'Grapple', shout: 'WHERE IS THAT ROPE GOING?!' },
   heavy: { name: 'Heavy', tag: 'Extra armour', perk: 'Extra armour, but slower side to side.', move: 'Minigun: washes his whole lane away.', verb: 'Minigun', shout: 'BATH TIME!' },
 };
@@ -122,6 +122,8 @@ let queue: Act[] = [], quietUntil = 0, muted = store.get('muted') === 1;
 const chips = Object.fromEntries((Object.keys(GOT) as Power[]).map((k) => { const c = document.createElement('div'); c.className = 'chip'; c.dataset.power = k; c.textContent = GOT[k][0]; c.hidden = true; $('powers').append(c); return [k, c]; })) as unknown as Record<Power, HTMLElement>;
 /** The special: a diamond under Pause. It fills with loot, then says what to do. It only shows: a double tap anywhere uses it. */
 let filled = -1;
+/** Ticks before the end of a scan when it says that he is about to need you again. */
+const HANDOFF = 75;
 function special() {
   const el = $('special'), c = CLASS[cls], on = sim.bonk > 0 ? sim.bonk / BONK : sim.scan > 0 ? sim.scan / SCAN : sim.ram > 0 ? sim.ram / RAM : sim.zip > 0 ? sim.zip / ZIP : sim.gun > 0 ? sim.gun / GUN : 0, state = !sim.cls ? 'off' : on ? 'on' : sim.charged ? 'full' : 'fill', at = Math.min(CHARGE, sim.charge);
   if (el.dataset.state !== state || el.dataset.cls !== cls || filled !== at) {
@@ -130,15 +132,16 @@ function special() {
     if (grew) { const d = el.firstElementChild!; d.classList.remove('up'); void (d as HTMLElement).offsetWidth; d.classList.add('up'); }
   }
   el.style.setProperty('--k', (on || at / CHARGE).toFixed(3)); document.body.classList.toggle('scan', mode === 'run' && sim.scan > 0);
+  { const a = $('auto'), steers = mode === 'run' && sim.steering, soon = sim.scan <= HANDOFF; a.hidden = !steers; if (steers) { a.style.setProperty('--k', (sim.scan / SCAN).toFixed(3)); if (a.classList.contains('soon') !== soon || !a.textContent) { a.classList.toggle('soon', soon); a.textContent = soon ? 'Get ready to steer!' : 'Autopilot'; } } }
   const s = $('armour'); s.dataset.plate = String(sim.plate); s.dataset.shield = sim.cls === 'bulwark' ? (sim.shielded ? 'up' : 'down') : ''; 
-  s.style.setProperty('--k', (1 - Math.max(0, sim.shieldAt - sim.dist) / SHIELD_EVERY).toFixed(2));
+  s.style.setProperty('--k', (1 - Math.max(0, sim.shieldAt - sim.dist) / sim.shieldEvery).toFixed(2));
 }
 function timers() { for (const k in chips) { const left = sim.power[k as Power], c = chips[k as Power]; c.hidden = left <= 0; if (left > 0) c.style.setProperty('--k', (left / POWERS[k as Power]).toFixed(3)); } document.body.classList.toggle('slow', mode === 'run' && sim.power.watch > 0); }
 let shown = 0;
 function combo() {
   if (sim.combo === shown) return;
   const el = $('combo'), grew = sim.combo > shown, two = sim.cls === 'tactical' && sim.combo - shown === 2; shown = sim.combo; el.classList.remove('up', 'gone', 'two');
-  if (grew) { el.hidden = shown < 2; $('combo-times').textContent = `x${sim.times}`; $('combo-count').textContent = `${shown} combo`; el.dataset.times = String(sim.times); void el.offsetWidth; el.classList.add('up'); if (two) el.classList.add('two'); } else el.classList.add('gone');
+  if (grew || shown > 1) { el.hidden = shown < 2; $('combo-times').textContent = `x${sim.times}`; $('combo-count').textContent = `${shown} combo`; el.dataset.times = String(sim.times); void el.offsetWidth; el.classList.add('up'); if (two) el.classList.add('two'); } else el.classList.add('gone');
 }
 const layers = () => { const left = LAYERS - sim.stage, a = $('armour'); a.dataset.left = String(left); a.setAttribute('aria-label', `${left} of ${LAYERS} layers left`); ($('health').firstElementChild as HTMLElement).style.width = left ? '100%' : '38%'; }; // three plates, then the bar itself
 let tank = -1, tauntAt = 0;
@@ -164,11 +167,11 @@ function teach(skill: Skill | null) {
   if (skill === taught) return; const el = $('teach'), was = taught; taught = skill; el.hidden = !skill; $('ammo').classList.toggle('on', skill === 'shoot' || (was === 'shoot' && !!lesson));
   if (!skill) { if (was && lesson?.passed) { snd.sfx.near(2); if (was !== 'grab' && was !== 'shoot' && was !== 'special') pop('NICE!'); } return; }
   const t = TEACH[skill], right = sim.lane === 0; el.classList.toggle('keys', !touch); el.classList.toggle('arrows', !touch && /[←-↓]/.test(t.key)); el.dataset.move = skill === 'grab' ? (right ? 'right' : 'left') : t.move;
-  el.querySelector('i')!.textContent = touch ? '' : skill === 'grab' ? (right ? '→' : '←') : t.key; el.querySelector('b')!.textContent = t.title; el.querySelector('span')!.textContent = t.why[touch ? 0 : 1];
+  el.querySelector('i')!.textContent = touch ? '' : skill === 'grab' ? (right ? '→' : '←') : t.key; el.querySelector('b')!.textContent = t.title; el.querySelector('span')!.textContent = t.why[touch ? 0 : 1] + (skill === 'special' && cls === 'tactical' ? ' Then he steers himself!' : '');
 }
 /** The first run with a class: one card that says what is special about him, until he has tried it. */
 const TRY: Record<Class, { move: string; key: string; why: [touch: string, keys: string] }> = {
-  tactical: { move: 'side', key: '← →', why: ['Your combo grows faster. Swipe to some loot!', 'Your combo grows faster. Grab some loot!'] },
+  tactical: { move: 'side', key: '← →', why: ['Your combo grows faster, and a hit only takes half. Swipe to some loot!', 'Your combo grows faster, and a hit only takes half. Grab some loot!'] },
   assault: { move: 'up', key: '↑ ↑', why: ['Swipe up twice to jump over tall things, even vending machines!', 'Press up twice to jump over tall things, even vending machines!'] },
   bulwark: { move: '', key: '', why: ['One hit is free. Go on, bump into something!', 'One hit is free. Go on, bump into something!'] },
   vanguard: { move: 'side', key: '← →', why: ['You change lane faster. Swipe left and right!', 'You change lane faster. Press left and right!'] },
@@ -274,10 +277,11 @@ function tick() {
     else if (e.t === 'fall') { radio('WHO TOOK THE FLOOR?!', 1.8); snd.say('scream', 0.05); snd.sfx.fall(); }
     else if (e.t === 'crater') { if (!lesson) placard(legAt(sim.dist) + 1, true); snd.sfx.thud(); view.bump(0.9); view.burst('forms', sim.lane, sim.dist + 1, clock, [0x6b5138, 0x4a3828, 0x8a6b48]); navigator.vibrate?.(50); }
     else if (e.t === 'charged') { snd.sfx.charged(); if (!lesson) pop(`${CLASS[cls].verb} ready!`); if (!lesson && clock > quietUntil - 0.6) radio(`${touch ? 'DOUBLE TAP ANYWHERE' : 'PRESS E'} TO ${CLASS[cls].verb.toUpperCase()}!`, 1.6); }
-    else if (e.t === 'special') { snd.sfx.special(e.cls); radio(CLASS[e.cls].shout, 1.8); if (e.cls === 'tactical') view.ring('scan', clock); else if (e.cls === 'assault') view.boost(clock); view.bump(0.3); navigator.vibrate?.(40); }
+    else if (e.t === 'special') { snd.sfx.special(e.cls); radio(CLASS[e.cls].shout, 1.8); if (e.cls === 'tactical') { view.ring('scan', clock); pop('AUTOPILOT ON!'); } else if (e.cls === 'assault') view.boost(clock); view.bump(0.3); navigator.vibrate?.(40); }
     else if (e.t === 'plate') { ouch(); snd.sfx.plate(); view.unplate(sim.x, sim.y, clock); tried('heavy'); view.bump(0.8); pop('SPARE CHEST OFF!'); radio('THAT IS WHY WE PACK TWO!', 2); navigator.vibrate?.(60); }
     else if (e.t === 'jump2') { snd.sfx.jump2(); view.leap(clock); view.bump(0.25); pop('DOUBLE JUMP!'); tried('assault'); }
     else if (e.t === 'slam') { snd.sfx.slam(); view.ring('slam', clock); view.bump(e.n === 5 ? 1 : 0.55); view.burst('forms', sim.lane, sim.dist, clock, [0x46616b, 0x3d5660, 0xff8a00]); pop(e.n === 5 ? 'MEGA BONK!' : `BONK ${e.n}!`); navigator.vibrate?.(70); }
+    else if (e.t === 'done' && sim.cls === 'tactical') { snd.sfx.power(); pop('YOUR TURN!'); if (!lesson) radio('YOUR TURN! STEER!', 1.4); navigator.vibrate?.([30, 40, 30]); }
     else if (e.t === 'kick') { snd.sfx.slam(); view.kick(clock); view.bump(0.9); view.burst('forms', sim.lane, sim.dist, clock, [0x46616b, 0x3d5660, 0xff8a00]); pop(e.n ? `BOOT! ${e.n} FLATTENED!` : 'BOOTS DOWN!'); navigator.vibrate?.(70); }
     else if (e.t === 'block') { snd.sfx.block(); view.guard(clock); tried('bulwark'); view.bump(0.5); pop('BLOCKED!'); }
     else if (e.t === 'saved') { snd.sfx.saved(); view.bump(0.6); pop('HALO SAVED YOU!'); }
@@ -286,7 +290,7 @@ function tick() {
     else if (e.t === 'ready') { snd.sfx.ready(); }
     else { if (e.t === 'lane' && sim.cls === 'vanguard') { view.dash(clock, sim.x); if (trial && ++trial.steps >= 2) tried('vanguard'); } snd.sfx[e.t](); }
   }
-  if (!lesson && clock > quietUntil) { const o = sim.obstacles.find((q) => !met.has(q.kind) && q.z > sim.dist + 8 && q.z < sim.dist + sim.speed * 1.9); if (o) { met.add(o.kind); radio(sim.cls === 'assault' ? LOOK[o.kind].replace(/GO AROUND!|MOVE!/, 'DOUBLE JUMP!') : LOOK[o.kind], 1.7); } }
+  if (!lesson && !sim.steering && clock > quietUntil) { const o = sim.obstacles.find((q) => !met.has(q.kind) && q.z > sim.dist + 8 && q.z < sim.dist + sim.speed * 1.9); if (o) { met.add(o.kind); radio(sim.cls === 'assault' ? LOOK[o.kind].replace(/GO AROUND!|MOVE!/, 'DOUBLE JUMP!') : LOOK[o.kind], 1.7); } }
   if (!lesson && sim.danger > 0.45 && clock > closeAt && clock > quietUntil) { radio(pick(HUNT[hunter].taunts), 2.2, 'hunter'); closeAt = clock + 9; }
   if (sim.invasion && clock > tauntAt && clock > quietUntil) { radio(pick(RAID[sim.invasion].taunts), 2.6, sim.invasion); tauntAt = clock + 7; }
   if (sim.y <= 0 && !sim.slide && (stepAt += sim.speed / HZ) > 2.3) { stepAt = 0; snd.sfx.foot(); }

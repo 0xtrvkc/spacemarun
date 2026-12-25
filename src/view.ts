@@ -3,7 +3,7 @@ import * as T from 'three';
 import { C, ball, bead, box, card, drum, ease, fuse, mat, mix, painted, part, partsOf, pip, slab, solid, unit } from './build';
 import { makeHero, type Hero } from './hero';
 import { CRYSTALS, caveFloor, caveWalls, closedSign } from './cave';
-import { SCAN, SHIELD_EVERY, CLASSES, Sim, DROP, FALL, FLY_Y, HOLE_LONG, holeFrom, type Hole, SHAPE, laneNow, laneX, lead, type Class, type Death, type Faction, type Kind, type Obstacle, type Power, type Treasure } from './sim';
+import { CLASSES, Sim, DROP, FALL, FLY_Y, HOLE_LONG, holeFrom, type Hole, SHAPE, laneNow, laneX, lead, type Class, type Death, type Faction, type Kind, type Obstacle, type Power, type Treasure } from './sim';
 import { type Look, PLACES, legAt, route, signs } from './places';
 import { Air } from './air';
 import { far } from './forge';
@@ -563,7 +563,7 @@ export class View {
   private powers(sim: Sim, now: number, dt: number) {
     const on = (k: Power) => sim.power[k] > 0 && (sim.power[k] > 75 || Math.sin(now * 16) > -0.2); // flickers just before it stops
     let n = 0; for (const k of ['beer', 'halo', 'magnet', 'watch'] as const) { const b = this.badges[k]; b.visible = on(k); if (sim.power[k] > 0) { b.scale.setScalar(k === 'halo' ? 0.8 : k === 'beer' ? 0.42 : 0.55); b.position.set(0, 2.45 + n++ * 0.55 + Math.sin(now * 4) * 0.05, 0); b.rotation.y = k === 'halo' ? 0 : now * 3; } }
-    const t = this.badges.toaster; t.visible = sim.power.toaster > 0; this.hero.plate.visible = sim.plate && this.stage < 2; this.ward(sim.shielded, now, 1 - Math.max(0, sim.shieldAt - sim.dist) / SHIELD_EVERY); this.jets.visible = t.visible || now - this.boostAt < 0.4 || (this.blast.far(now) > 0.72 && this.blast.far(now) < 1.25 && sim.y > 0) || (sim.slamming && sim.vy > 0); if (this.jets.visible) { t.position.set(0, 1.35, 1.15); t.scale.setScalar(0.75); this.jets.children.forEach((j, i) => { const kick = unit(1.25 - this.blast.far(now)) * 1.6 * Number(this.blast.far(now) < 1.25); j.scale.set(0.3, 1.2 + kick + Math.sin(now * 45 + i * 2) * 0.35, 0.3); }); }
+    const t = this.badges.toaster; t.visible = sim.power.toaster > 0; this.hero.plate.visible = sim.plate && this.stage < 2; this.ward(sim.shielded, now, 1 - Math.max(0, sim.shieldAt - sim.dist) / sim.shieldEvery); this.jets.visible = t.visible || now - this.boostAt < 0.4 || (this.blast.far(now) > 0.72 && this.blast.far(now) < 1.25 && sim.y > 0) || (sim.slamming && sim.vy > 0); if (this.jets.visible) { t.position.set(0, 1.35, 1.15); t.scale.setScalar(0.75); this.jets.children.forEach((j, i) => { const kick = unit(1.25 - this.blast.far(now)) * 1.6 * Number(this.blast.far(now) < 1.25); j.scale.set(0.3, 1.2 + kick + Math.sin(now * 45 + i * 2) * 0.35, 0.3); }); }
     this.bubble.visible = on('halo') || now - this.guardAt < 0.7 || (sim.ram > 0 && (sim.ram > 60 || Math.sin(now * 16) > -0.2)); this.bubble.scale.setScalar(2.75 + Math.sin(now * 6) * 0.08);
     if (on('beer')) this.skin.color.setRGB(0.55, 1.5, 0.5); else this.skin.color.set(0xffffff);
     { const t = now - this.hitAt; if (t >= 0 && t < 0.09) this.skin.color.setScalar(9); else if (t >= 0 && sim.safeTicks > 0 && t < 1.3 && t % 0.2 < 0.1) this.skin.color.multiplyScalar(this.calm ? 1.7 : 3.2); } // white at first, then blinking for as long as nothing can hurt him
@@ -587,7 +587,7 @@ export class View {
   private lead(sim: Sim, dist: number, now: number) {
     const on = sim.scan > 0 && sim.way.length > 1; this.trail.visible = on; if (!on) return;
     const at = this.trail.geometry.getAttribute('position') as T.BufferAttribute, col = this.trail.geometry.getAttribute('color') as T.BufferAttribute, way = sim.way, last = way[way.length - 1].z, hop = sim.speed * 0.28;
-    const good = way[sim.wayAt]?.lane === sim.lane ? 1 : 0.55, out = (SCAN - sim.scan) * 2, going = sim.scan < 90 ? 0.55 + 0.45 * Math.cos(sim.scan * 0.42) : 1; let n = Math.max(1, sim.wayAt - 1);
+    const good = way[sim.wayAt]?.lane === sim.lane ? 1 : 0.55, out = (sim.scanFor - sim.scan) * 2, going = sim.scan < 90 ? 0.55 + 0.45 * Math.cos(sim.scan * 0.42) : 1; let n = Math.max(1, sim.wayAt - 1);
     for (let i = 0; i <= TRAIL; i++) {
       const d = i * TRAIL_STEP - 1, z = dist + d; while (n < way.length - 1 && way[n].z < z) n++;
       const a = way[n - 1], b = way[n], from = a.z + 2, to = Math.max(from + 3, Math.min(b.z - 4, from + 12)), t = unit((z - from) / (to - from)), x = mix(laneX(a.lane), laneX(b.lane), t * t * (3 - 2 * t));

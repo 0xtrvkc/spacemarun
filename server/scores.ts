@@ -47,7 +47,7 @@ export function check(b: { cls?: unknown; seed?: unknown; ticks?: unknown; log?:
   const cls = b.cls as Class, whole = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
   if (!CLASSES.includes(cls) || !whole(b.seed, 2 ** 32 - 1) || !whole(b.ticks, LONG) || !Array.isArray(b.log) || b.log.length > 60000 || b.log.length % 2) throw new No(400, 'not a run');
   const log: Input[] = []; for (let i = 0, last = 0; i < b.log.length; i += 2) { const tick: unknown = b.log[i], act: unknown = b.log[i + 1]; if (!whole(tick, LONG) || !whole(act, 5) || tick < last) throw new No(400, 'not a run'); last = tick; log.push({ tick, act: act as Act }); }
-  const s = replay(b.seed, log, b.ticks, cls, b.rules === undefined ? 1 : b.rules === RULES ? RULES : fail400()); if (!s.dead) throw new No(400, 'that run never ended'); return { cls, score: s.score };
+  const s = replay(b.seed, log, b.ticks, cls, b.rules === undefined ? 1 : whole(b.rules, RULES) && b.rules > 0 ? b.rules : fail400()); if (!s.dead) throw new No(400, 'that run never ended'); return { cls, score: s.score };
 }
 
 export async function GET() { try { return json(shown((await read()).file), 200, 15); } catch (e) { return fail(e); } }

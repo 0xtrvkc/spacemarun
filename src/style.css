@@ -99,6 +99,9 @@ kbd { min-width: 24px; padding: 3px 6px; text-align: center; font: 600 14px/1.2 
 /* An invasion is announced by the edges of the screen, not the middle. */
 #raid { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 70px 12px var(--raid, #ff3b30); } #raid.go { animation: raid 1.8s ease-out; } @keyframes raid { 0%, 40%, 80% { opacity: .75; } 20%, 60%, 100% { opacity: 0; } }
 #raid[data-who=orcs] { --raid: #7cc23a; } #raid[data-who=elves] { --raid: #4fd6d0; } #raid[data-who=bugs] { --raid: #e070d0; }
+/* He is steering himself: a green tag that drains, then flashes before it is your turn again. */
+#auto { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(3vh, 16px); padding: 8px 14px 11px; font: 700 clamp(16px, 1.8vw, 22px)/1.1 var(--head); letter-spacing: .05em; text-transform: uppercase; color: #7dff9e; text-shadow: 0 1px 3px #000; background: rgb(4 14 9 / .85); border: 1px solid rgb(90 255 140 / .5); }
+#auto::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #5cff8f; transform-origin: 0 0; transform: scaleX(var(--k, 1)); } #auto.soon { color: #1b1204; text-shadow: none; background: var(--gold); border-color: #fff3cf; animation: ready .16s ease-in-out infinite alternate; } #auto.soon::after { background: #7a4d10; }
 /* Praise: beside the combo, up in the sky. */
 #pop { --by: 0px; position: absolute; left: calc(50% + 104px); top: 80px; max-width: calc(50% - 250px); font: 700 clamp(18px, 2.2vw, 28px)/1.1 var(--head); text-transform: uppercase; color: #fff; text-shadow: 0 2px 3px #000, 0 0 10px rgb(0 0 0 / .7); opacity: 0; } #pop b { color: var(--gold); }
 #pop.go { animation: pop .8s ease-out; } @keyframes pop { 0% { opacity: 0; transform: translate(var(--by), 8px); } 14%, 70% { opacity: 1; transform: translate(var(--by), 0); } 100% { opacity: 0; transform: translate(var(--by), -8px); } }
@@ -153,6 +156,8 @@ kbd { min-width: 24px; padding: 3px 6px; text-align: center; font: 600 14px/1.2 
   #radio { bottom: max(7vh, 30px) !important; } #boss { left: auto; right: 16px; top: 72px; width: min(158px, 40vw); transform: none; text-align: right; font-size: 13px; letter-spacing: .02em; } #boss span { display: block; text-wrap: balance; } #combo { top: 116px; }
   #pop { --by: -50%; left: 50%; top: 180px; width: max-content; max-width: 200px; text-align: center; text-wrap: balance; font-size: 19px; }
   #alarm { left: 50%; bottom: calc(max(7vh, 30px) + 68px); width: max-content; max-width: calc(100% - 24px); margin-left: 0; translate: -50% 0; padding: 4px 12px; font-size: 16px; letter-spacing: .03em; } #alarm::before { display: inline; margin-right: .5em; font-size: 12px; letter-spacing: .06em; }
+  .scan #alarm { bottom: calc(max(7vh, 30px) + 106px); }
+  #auto { right: auto; left: 50%; bottom: calc(max(7vh, 30px) + 68px); translate: -50% 0; width: max-content; padding: 5px 14px 8px; font-size: 16px; z-index: 1; }
   .chip { width: 108px; padding: 4px 7px 7px; font-size: 14px; }
 }
 @media (max-aspect-ratio: 9/10), (max-height: 440px) { #title.back #story, #title:not(.back) #next { display: none; } }
