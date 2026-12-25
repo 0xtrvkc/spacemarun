@@ -8,7 +8,7 @@ import { cleanName } from './names';
 export interface Row { key: string; name: string; cls: Class; score: number; me: boolean }
 export type Board = Record<Class, Row[]>;
 /** A finished run, with everything needed to play it again and see that the score is real. */
-export interface Run { cls: Class; score: number; seed: number; ticks: number; log: Input[] }
+export interface Run { cls: Class; score: number; seed: number; ticks: number; log: Input[]; /** The version of the rules it was played by. Runs saved before there was one have none. */ rules?: number }
 interface Home { where: string; load(): Promise<Board>; send(run: Run, name: string): Promise<void>; rename(name: string): Promise<void> }
 
 const KEY = 'spacemarun.', text = { get(k: string) { try { return localStorage.getItem(KEY + k) ?? ''; } catch { return ''; } }, set(k: string, v: string) { try { localStorage.setItem(KEY + k, v); } catch { /* private window */ } } };
@@ -52,7 +52,7 @@ async function site(): Promise<Home | null> {
   return {
     where: 'One board for everyone. Every score is checked.',
     async load() { if (!latest) await ask(); const b = empty(); for (const c of CLASSES) for (const p of latest![c] ?? []) b[c].push({ key: p.key, name: cleanName(p.name) || 'Nameless', cls: c, score: p.score, me: p.key === me }); latest = null; return sorted(b); },
-    async send(run, name) { await ask({ id, name, cls: run.cls, seed: run.seed, ticks: run.ticks, log: run.log.flatMap((i) => [i.tick, i.act]) }); }, async rename(name) { await ask({ id, name }); },
+    async send(run, name) { await ask({ id, name, cls: run.cls, seed: run.seed, ticks: run.ticks, rules: run.rules, log: run.log.flatMap((i) => [i.tick, i.act]) }); }, async rename(name) { await ask({ id, name }); },
   };
 }
 

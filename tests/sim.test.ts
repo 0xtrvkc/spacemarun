@@ -83,11 +83,11 @@ for (const kind of Object.keys(SHAPE) as (keyof typeof SHAPE)[]) {
   }
   for (const what of Object.keys(POWERS) as Power[]) { const { s, log } = run(what, [], 260); assert(log.includes('power') && log.includes('fade'), what); assert.equal(s.power[what], 0); assert.equal(s.y, 0); }
   assert(run('toaster', [], 120).s.loot > 3); assert.equal(run('beer', [20, 35], 60).s.bonus, 50); assert(run('toaster', [], 120).s.topCombo > 3);
-  // Floating: takes what lies on the floor in his own lane, power-ups too, and nothing from the others.
+  // Floating: takes what lies on the floor in his own lane, power-ups too, and nothing from the others. The grapple brings the loot of every lane.
   for (const how of ['toaster', 'zip'] as const) {
     const f = new Sim(1, 'vanguard'); if (how === 'zip') f.zip = 84; else f.power.toaster = 270; f.obstacles = []; f.pickups = [{ id: 1, lane: 1, z: 34, what: 'magnet', taken: false }, { id: 2, lane: 0, z: 34, what: 'beer', taken: false }];
     const low = f.lootList = [0, 1, 2].flatMap((lane) => [20, 26, 30].map((z, i) => ({ what: 'tooth' as const, id: lane * 3 + i, lane, z, taken: false, high: false }))).sort((p, q) => p.z - q.z); while (f.dist < 40) { f.obstacles = []; f.step([]); }
-    assert.deepEqual(low.map((l) => l.taken), low.map((l) => l.lane === 1), how); assert(f.power.magnet > 0 && !f.power.beer, how); assert.equal(f.stage, 0);
+    { const near = low.filter((l) => l.z <= 30); assert.equal(near.length, 3); assert.deepEqual(near.map((l) => l.taken), near.map((l) => how === 'zip' || l.lane === 1), how); } assert(f.power.magnet > 0 && !f.power.beer, how); assert.equal(f.stage, 0);
   }
   const m = new Sim(1); m.obstacles = []; m.power.magnet = 600; m.lootList = [0, 1, 2].map((lane) => ({ what: 'tooth' as const, id: lane, lane, z: 10 + lane, taken: false, high: false })); while (m.dist < 16) m.step([]); assert(m.combo === 3 && m.loot === 15, 'magnet reaches every lane');
   const a = new Sim(77), b = new Sim(77), ra: number[] = [], rb: number[] = []; const kinds = new Set<string>();
@@ -205,7 +205,16 @@ for (let z = 0; z < 6000; z++) { const h = holeFrom(z); assert.ok(!invasionAt(h.
     const g = run('heavy', [20, 32, 44].map((z, i) => thing(kind, 1, z, i)), 47, { 2: Act.Special }); assert.equal(g.s.stage, 0, `minigun clears ${kind}`); assert(g.s.plate); assert.equal(g.s.shots, SHOTS);
     const h = run('heavy', [20, 60].map((z, i) => thing(kind, 1, z, i)), 70, {}, false); assert.deepEqual([h.s.stage, h.log.filter((e) => e === 'plate').length], [1, 1], `plate, then a hit: ${kind}`);
   }
-  { const { s } = run('vanguard', [], 80, { 2: Act.Special }); assert.equal(s.y, 0); assert.equal(s.zip, 0); const t = (cls: Class) => { const q = new Sim(1, cls); q.obstacles = []; q.step([Act.Left]); let k = 1; while (q.x > -2.2) { q.step([]); k++; } return k; }; assert(t('vanguard') < t('tactical') && t('tactical') < t('heavy')); console.log('lane change ticks', t('vanguard'), t('tactical'), t('heavy')); }
+  // The landing kick clears every lane ahead, once, and pays for each thing. Runs from before it are still judged by the old rules.
+  for (const kind of Object.keys(SHAPE) as (keyof typeof SHAPE)[]) {
+    const { s, log } = run('vanguard', [0, 1, 2].flatMap((lane) => [68, 76].map((z, i) => thing(kind, lane, z, i * 3 + lane))).sort((a, b) => a.z - b.z), 84, { 2: Act.Special });
+    assert.equal(log.filter((e) => e === 'kick').length, 1); assert.ok(!log.includes('slam')); assert.equal(s.stage, 0, `kick clears ${kind}`); assert.equal(s.combo >= 6, true, `kick pays for ${kind}`);
+  }
+  for (let seed = 1; seed <= 30; seed++) {
+    n = seed; const s = new Sim(seed, 'vanguard', 1); let used = 0; while (!s.dead && s.tick < 36000) { const a = clumsy(s); if (s.charged) a.push(Act.Special); s.step(a); for (const e of s.events) { assert(e.t !== 'kick'); if (e.t === 'special') used++; } }
+    const r = replay(seed, s.log, s.tick, 'vanguard', 1); assert.deepEqual([r.score, r.dead], [s.score, s.dead]); if (used > 2) assert.notEqual(replay(seed, s.log, s.tick, 'vanguard').score, s.score);
+  }
+  { const { s } = run('vanguard', [], 110, { 2: Act.Special }); assert.equal(s.y, 0); assert.equal(s.zip, 0); const t = (cls: Class) => { const q = new Sim(1, cls); q.obstacles = []; q.step([Act.Left]); let k = 1; while (q.x > -2.2) { q.step([]); k++; } return k; }; assert(t('vanguard') < t('tactical') && t('tactical') < t('heavy')); console.log('lane change ticks', t('vanguard'), t('tactical'), t('heavy')); }
   // Balance: the same clumsy player, 300 runs with each, using the special whenever it is ready.
   const table: string[] = [];
   for (const cls of [null, ...CLASSES]) {

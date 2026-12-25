@@ -36,6 +36,7 @@ var CLASSES = [
 	"vanguard",
 	"heavy"
 ];
+var OLD_ZIP = 84;
 var ZIP_RATE = 2.3, GUN_REACH = 34, GUN_EVERY = 4;
 /** How fast he changes lane, compared with the rest. */
 var NIMBLE = {
@@ -43,7 +44,7 @@ var NIMBLE = {
 	heavy: .8
 };
 /** Ticks between two bonks, and how many seconds of running each one clears. */
-var BONK_EVERY = 60, BONK_CLEARS = 1.3, LEAP_V = 11.5, SLAM_V = -34;
+var BONK_EVERY = 60, BONK_CLEARS = 1.3, KICK_CLEARS = 1.3, LEAP_V = 11.5, SLAM_V = -34;
 /** How long each lasts, in ticks. The watch slows the clock itself, so its ticks last nearly twice as long. */
 var POWERS = {
 	beer: 330,
@@ -319,7 +320,10 @@ var Sim = class {
 	wayAt = 0;
 	/** Without a class there are no perks and no special: that is the tutorial, until its last lesson. */
 	cls;
-	constructor(seed, cls = null) {
+	/** Plays by the rules from before the grapple grew. */
+	old;
+	constructor(seed, cls = null, rules = 2) {
+		this.old = rules < 2;
 		this.cls = cls;
 		this.plate = cls === "heavy";
 		this.seed = seed >>> 0;
@@ -352,6 +356,10 @@ var Sim = class {
 	/** Up out of reach of nearly everything. */
 	get aloft() {
 		return this.power.toaster > 0 || this.zip > 0;
+	}
+	/** Loot from every lane comes to him. */
+	get pulling() {
+		return this.power.magnet > 0 || this.zip > 0 && !this.old;
 	}
 	/** A special is running. */
 	get busy() {
@@ -443,7 +451,7 @@ var Sim = class {
 		if (this.cls === "bulwark") this.ram = 165;
 		else if (this.cls === "heavy") this.gun = 240;
 		else if (this.cls === "vanguard") {
-			this.zip = 84;
+			this.zip = this.old ? OLD_ZIP : 120;
 			this.gap = this.leash;
 		} else if (this.cls === "assault") this.bonk = 300;
 		else {
@@ -550,15 +558,13 @@ var Sim = class {
 	}
 	/** He is back on the floor. Everybody notices. */
 	slam() {
+		const kick = this.cls === "vanguard", reach = this.speed * (kick ? KICK_CLEARS : BONK_CLEARS);
 		this.slamming = false;
-		this.events.push({
-			t: "slam",
-			n: 300 / BONK_EVERY - Math.floor(this.bonk / BONK_EVERY)
-		});
-		const reach = this.speed * BONK_CLEARS;
+		let n = 0;
 		for (const o of this.obstacles) {
 			const away = o.z - this.dist;
 			if (o.done || o.broken || away < -1 || away > reach) continue;
+			n++;
 			if (SHAPE[o.kind].foe) {
 				this.kill(o, "slam");
 				continue;
@@ -572,6 +578,13 @@ var Sim = class {
 				z: o.z + lead(o.kind, away)
 			});
 		}
+		this.events.push(kick ? {
+			t: "kick",
+			n
+		} : {
+			t: "slam",
+			n: 300 / BONK_EVERY - Math.floor(this.bonk / BONK_EVERY)
+		});
 	}
 	/** Hits the first thing in his lane. If it is alive, it goes. If it isn't, it gets wet. */
 	fire() {
@@ -699,6 +712,10 @@ var Sim = class {
 			"gun"
 		]) if (this[k] > 0 && --this[k] === 0) {
 			if (k === "ram" || k === "zip") this.safeTicks = Math.max(this.safeTicks, k === "zip" ? 60 : 45);
+			if (k === "zip" && !this.old && !this.power.toaster) {
+				this.slamming = true;
+				this.vy = SLAM_V;
+			}
 			this.events.push({ t: "done" });
 		}
 		const tx = laneX(this.lane), dx = tx - this.x, side = LANE_STEP * (this.cls && NIMBLE[this.cls] || 1);
@@ -794,7 +811,7 @@ var Sim = class {
 			this.strip();
 		}
 		for (const c of this.lootList) {
-			const pulled = this.power.magnet > 0;
+			const pulled = this.pulling;
 			if (c.taken || Math.abs(c.z - this.dist) > (pulled ? 1.2 : .7) || !pulled && Math.abs(this.x - laneX(c.lane)) > .9 || (c.high ? this.y < 1.5 : this.y > 1.5 && !pulled && !this.slamming && !this.aloft)) continue;
 			c.taken = true;
 			const points = this.earn(WORTH[c.what]);
@@ -988,8 +1005,8 @@ var Sim = class {
 	}
 };
 /** Plays a recorded run again. This is what a server would do to check a score. */
-function replay(seed, log, ticks, cls = null) {
-	const s = new Sim(seed, cls);
+function replay(seed, log, ticks, cls = null, rules = 2) {
+	const s = new Sim(seed, cls, rules);
 	let i = 0;
 	while (s.tick < ticks && !s.dead) {
 		const acts = [];
@@ -1095,7 +1112,10 @@ var shown = (f) => ({ board: Object.fromEntries(CLASSES.map((c) => [c, Object.en
 	name: p.name,
 	score: p.best[c]
 })).sort((a, b) => b.score - a.score).slice(0, KEEP)])) });
-/** Plays the run again with the game's own rules. The score is whatever that gives, not what the page claims. */
+var fail400 = () => {
+	throw new No(400, "not a run");
+};
+/** Plays the run again with the game's own rules, or the older ones if it was played before they changed. The score is whatever that gives, not what the page claims. */
 function check(b) {
 	const cls = b.cls, whole = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
 	if (!CLASSES.includes(cls) || !whole(b.seed, 2 ** 32 - 1) || !whole(b.ticks, LONG) || !Array.isArray(b.log) || b.log.length > 6e4 || b.log.length % 2) throw new No(400, "not a run");
@@ -1109,7 +1129,7 @@ function check(b) {
 			act
 		});
 	}
-	const s = replay(b.seed, log, b.ticks, cls);
+	const s = replay(b.seed, log, b.ticks, cls, b.rules === void 0 ? 1 : b.rules === 2 ? 2 : fail400());
 	if (!s.dead) throw new No(400, "that run never ended");
 	return {
 		cls,

@@ -31,7 +31,7 @@ export type Act = (typeof Act)[keyof typeof Act];
  * tactical: the combo grows half as fast again. Special: a scan. It shows the safe path, and following that builds the combo faster.
  * assault: jumps again in mid-air. Special: five hops with the hammer, one a second. Each breaks everything he would reach before the next.
  * bulwark: the shield eats one hit every so often. Special: charges through whatever is in his lane.
- * vanguard: changes lane faster. Special: a grapple hauls him over everything, well away from Gulp.
+ * vanguard: changes lane faster. Special: a grapple hauls him over everything, well away from Gulp. Loot from every lane comes along, and he lands boots first: a kick that clears all lanes ahead.
  * heavy: an extra plate takes the first hit, but he changes lane slower. Special: a water minigun that clears his lane from afar.
  */
 export type Class = 'tactical' | 'assault' | 'bulwark' | 'vanguard' | 'heavy';
@@ -39,14 +39,17 @@ export const CLASSES: readonly Class[] = ['tactical', 'assault', 'bulwark', 'van
 /** Things to pick up before the special is ready. */
 export const CHARGE = 24;
 /** Ticks: how long each special lasts. */
-export const BONK = 300, SCAN = 480, RAM = 165, ZIP = 84, GUN = 240;
+export const BONK = 300, SCAN = 480, RAM = 165, ZIP = 120, GUN = 240;
+/** Which version of the rules a run was played by. A run from before the grapple grew has none, and is still judged by the old ones. */
+export const RULES = 2;
+const OLD_ZIP = 84;
 const ZIP_RATE = 2.3, GUN_REACH = 34, GUN_EVERY = 4;
 /** How fast he changes lane, compared with the rest. */
 const NIMBLE: Partial<Record<Class, number>> = { vanguard: 1.6, heavy: 0.8 };
 /** Metres: how far he runs before the shield is ready again. */
 export const SHIELD_EVERY = 500;
 /** Ticks between two bonks, and how many seconds of running each one clears. */
-const BONK_EVERY = 60, BONK_CLEARS = 1.3, LEAP_V = 11.5, SLAM_V = -34;
+const BONK_EVERY = 60, BONK_CLEARS = 1.3, KICK_CLEARS = 1.3, LEAP_V = 11.5, SLAM_V = -34;
 export type Kind = 'forms' | 'vending' | 'snot' | 'gate' | 'pod' | 'grandad' | 'chain'
   | 'boy' | 'buggy' | 'biter' | 'wrecker' | 'bucket' | 'elf' | 'fence' | 'disc' | 'portal' | 'swarm' | 'eggs' | 'tail' | 'junior';
 export type Death = 'gulp' | 'vending' | 'slip';
@@ -59,6 +62,7 @@ export type Ev =
   | { t: 'saved' | 'dry' | 'fall' | 'crater' }
   | { t: 'charged' | 'plate' | 'jump2' | 'block' | 'ready' | 'done' }
   | { t: 'slam'; n: number }
+  | { t: 'kick'; n: number }
   | { t: 'special'; cls: Class }
   | { t: 'squirt'; lane: number; reach: number; auto?: true }
   | { t: 'kill'; kind: Kind; lane: number; z: number; by: 'squirt' | 'stomp' | 'slam'; points: number }
@@ -193,7 +197,9 @@ export class Sim {
 
   /** Without a class there are no perks and no special: that is the tutorial, until its last lesson. */
   cls: Class | null;
-  constructor(seed: number, cls: Class | null = null) { this.cls = cls; this.plate = cls === 'heavy'; this.seed = seed >>> 0; this.rand = rng(seed); this.fill(); }
+  /** Plays by the rules from before the grapple grew. */
+  private old: boolean;
+  constructor(seed: number, cls: Class | null = null, rules = RULES) { this.old = rules < 2; this.cls = cls; this.plate = cls === 'heavy'; this.seed = seed >>> 0; this.rand = rng(seed); this.fill(); }
 
   /** No holes in the floor. */
   flat = false;
@@ -208,6 +214,8 @@ export class Sim {
   private get smashing() { return this.power.beer > 0 || this.ram > 0; }
   /** Up out of reach of nearly everything. */
   get aloft() { return this.power.toaster > 0 || this.zip > 0; }
+  /** Loot from every lane comes to him. */
+  get pulling() { return this.power.magnet > 0 || (this.zip > 0 && !this.old); }
   /** A special is running. */
   get busy() { return this.slamming || this.bonk > 0 || this.scan > 0 || this.ram > 0 || this.zip > 0 || this.gun > 0; }
   private get falling() { const h = this.flat ? null : holeFrom(this.dist); return !!h && this.dist > h.lip && this.dist < h.land; }
@@ -254,7 +262,7 @@ export class Sim {
     this.charge = 0; this.events.push({ t: 'special', cls: this.cls! });
     if (this.cls === 'bulwark') this.ram = RAM;
     else if (this.cls === 'heavy') this.gun = GUN;
-    else if (this.cls === 'vanguard') { this.zip = ZIP; this.gap = this.leash; }
+    else if (this.cls === 'vanguard') { this.zip = this.old ? OLD_ZIP : ZIP; this.gap = this.leash; }
     else if (this.cls === 'assault') this.bonk = BONK;
     else { this.scan = SCAN; this.plan(); }
   }
@@ -302,12 +310,13 @@ export class Sim {
   }
   /** He is back on the floor. Everybody notices. */
   private slam() {
-    this.slamming = false; this.events.push({ t: 'slam', n: BONK / BONK_EVERY - Math.floor(this.bonk / BONK_EVERY) }); const reach = this.speed * BONK_CLEARS;
+    const kick = this.cls === 'vanguard', reach = this.speed * (kick ? KICK_CLEARS : BONK_CLEARS); this.slamming = false; let n = 0;
     for (const o of this.obstacles) {
-      const away = o.z - this.dist; if (o.done || o.broken || away < -1 || away > reach) continue;
+      const away = o.z - this.dist; if (o.done || o.broken || away < -1 || away > reach) continue; n++;
       if (SHAPE[o.kind].foe) { this.kill(o, 'slam'); continue; }
       o.hit = o.done = o.broken = true; this.earn(15); this.events.push({ t: 'crash', kind: o.kind, lane: o.lane, z: o.z + lead(o.kind, away) });
     }
+    this.events.push(kick ? { t: 'kick', n } : { t: 'slam', n: BONK / BONK_EVERY - Math.floor(this.bonk / BONK_EVERY) });
   }
 
   /** Hits the first thing in his lane. If it is alive, it goes. If it isn't, it gets wet. */
@@ -359,7 +368,7 @@ export class Sim {
       if (k === 'toaster' || k === 'beer') this.safeTicks = Math.max(this.safeTicks, 60); // a fair landing
       this.events.push({ t: 'fade', what: k });
     }
-    for (const k of ['scan', 'ram', 'zip', 'gun'] as const) if (this[k] > 0 && --this[k] === 0) { if (k === 'ram' || k === 'zip') this.safeTicks = Math.max(this.safeTicks, k === 'zip' ? 60 : 45); this.events.push({ t: 'done' }); }
+    for (const k of ['scan', 'ram', 'zip', 'gun'] as const) if (this[k] > 0 && --this[k] === 0) { if (k === 'ram' || k === 'zip') this.safeTicks = Math.max(this.safeTicks, k === 'zip' ? 60 : 45); if (k === 'zip' && !this.old && !this.power.toaster) { this.slamming = true; this.vy = SLAM_V; } this.events.push({ t: 'done' }); }
     const tx = laneX(this.lane), dx = tx - this.x, side = LANE_STEP * ((this.cls && NIMBLE[this.cls]) || 1);
     this.x = Math.abs(dx) <= side ? tx : this.x + (dx > 0 ? side : -side);
     const was = this.dist; this.dist += this.speed / HZ; if (this.cls === 'bulwark' && was < this.shieldAt && this.shielded) this.events.push({ t: 'ready' });
@@ -392,7 +401,7 @@ export class Sim {
       this.strip();
     }
     for (const c of this.lootList) {
-      const pulled = this.power.magnet > 0;
+      const pulled = this.pulling;
       if (c.taken || Math.abs(c.z - this.dist) > (pulled ? 1.2 : 0.7) || (!pulled && Math.abs(this.x - laneX(c.lane)) > 0.9) || (c.high ? this.y < 1.5 : this.y > 1.5 && !pulled && !this.slamming && !this.aloft)) continue;
       c.taken = true; const points = this.earn(WORTH[c.what]); this.loot += points; this.gap = Math.min(this.leash, this.gap + 0.2);
       this.events.push({ t: 'loot', what: c.what, points });
@@ -484,8 +493,8 @@ export class Sim {
 }
 
 /** Plays a recorded run again. This is what a server would do to check a score. */
-export function replay(seed: number, log: readonly Input[], ticks: number, cls: Class | null = null): Sim {
-  const s = new Sim(seed, cls);
+export function replay(seed: number, log: readonly Input[], ticks: number, cls: Class | null = null, rules = RULES): Sim {
+  const s = new Sim(seed, cls, rules);
   let i = 0;
   while (s.tick < ticks && !s.dead) {
     const acts: Act[] = [];

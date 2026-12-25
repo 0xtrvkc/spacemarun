@@ -3,7 +3,7 @@
 // history of the game and the history of the board stay apart. `npm run build` turns this into api/scores.js.
 //
 // It needs one secret, SCORES_TOKEN: a GitHub token that can write the contents of this one repo.
-import { CLASSES, replay, type Act, type Class, type Input } from '../src/sim.ts';
+import { CLASSES, RULES, replay, type Act, type Class, type Input } from '../src/sim.ts';
 import { cleanName } from '../src/names.ts';
 
 type Player = { name: string; best: Partial<Record<Class, number>>; at: string };
@@ -41,12 +41,13 @@ async function change(edit: (f: File) => string | null): Promise<File> {
 }
 const shown = (f: File) => ({ board: Object.fromEntries(CLASSES.map((c) => [c, Object.entries(f.players).filter(([, p]) => p.best[c]).map(([key, p]) => ({ key, name: p.name, score: p.best[c]! })).sort((a, b) => b.score - a.score).slice(0, KEEP)])) });
 
-/** Plays the run again with the game's own rules. The score is whatever that gives, not what the page claims. */
-export function check(b: { cls?: unknown; seed?: unknown; ticks?: unknown; log?: unknown }): { cls: Class; score: number } {
+const fail400 = (): never => { throw new No(400, 'not a run'); };
+/** Plays the run again with the game's own rules, or the older ones if it was played before they changed. The score is whatever that gives, not what the page claims. */
+export function check(b: { cls?: unknown; seed?: unknown; ticks?: unknown; log?: unknown; rules?: unknown }): { cls: Class; score: number } {
   const cls = b.cls as Class, whole = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
   if (!CLASSES.includes(cls) || !whole(b.seed, 2 ** 32 - 1) || !whole(b.ticks, LONG) || !Array.isArray(b.log) || b.log.length > 60000 || b.log.length % 2) throw new No(400, 'not a run');
   const log: Input[] = []; for (let i = 0, last = 0; i < b.log.length; i += 2) { const tick: unknown = b.log[i], act: unknown = b.log[i + 1]; if (!whole(tick, LONG) || !whole(act, 5) || tick < last) throw new No(400, 'not a run'); last = tick; log.push({ tick, act: act as Act }); }
-  const s = replay(b.seed, log, b.ticks, cls); if (!s.dead) throw new No(400, 'that run never ended'); return { cls, score: s.score };
+  const s = replay(b.seed, log, b.ticks, cls, b.rules === undefined ? 1 : b.rules === RULES ? RULES : fail400()); if (!s.dead) throw new No(400, 'that run never ended'); return { cls, score: s.score };
 }
 
 export async function GET() { try { return json(shown((await read()).file), 200, 15); } catch (e) { return fail(e); } }

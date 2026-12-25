@@ -12,7 +12,7 @@ import { order } from './order';
 import { unpack } from './forge';
 import { ready } from './surface';
 import { board, overall, playerName, setName, submit, type Board, type Row } from './board';
-import { SHIELD_EVERY, BONK, Act, CHARGE, CLASSES, GUN, HZ, RAM, SCAN, ZIP, LAYERS, POWERS, SHOTS, Sim, type Class, type Input, type Death, type Faction, type Kind, type Power, type Treasure } from './sim';
+import { RULES, SHIELD_EVERY, BONK, Act, CHARGE, CLASSES, GUN, HZ, RAM, SCAN, ZIP, LAYERS, POWERS, SHOTS, Sim, type Class, type Input, type Death, type Faction, type Kind, type Power, type Treasure } from './sim';
 import { Tutorial, type Skill } from './tutorial';
 import { View } from './view';
 import * as snd from './audio';
@@ -68,7 +68,7 @@ const CLASS: Record<Class, { name: string; tag: string; perk: string; move: stri
   tactical: { name: 'Tactical', tag: 'Fast combo', perk: 'Combo grows faster.', move: 'Scan: shows the safe path. Follow it to grow the combo.', verb: 'Scan', shout: 'SCANNING! FOLLOW THE GREEN LINE!' },
   assault: { name: 'Assault', tag: 'Double jump', perk: 'Jumps twice, right over tall things.', move: 'Bonk: five hammer slams that clear every lane.', verb: 'Bonk', shout: 'HAMMER TIME!' },
   bulwark: { name: 'Bulwark', tag: 'Free shield', perk: 'Shield blocks a hit every 500 m.', move: 'Charge: smashes straight through.', verb: 'Charge', shout: 'EXCUSE ME! PARDON! COMING THROUGH!' },
-  vanguard: { name: 'Vanguard', tag: 'Quick feet', perk: 'Changes lane faster.', move: 'Grapple: gets hauled over everything.', verb: 'Grapple', shout: 'WHERE IS THAT ROPE GOING?!' },
+  vanguard: { name: 'Vanguard', tag: 'Quick feet', perk: 'Changes lane faster.', move: 'Grapple: flies over everything, grabs all the loot, lands with a kick.', verb: 'Grapple', shout: 'WHERE IS THAT ROPE GOING?!' },
   heavy: { name: 'Heavy', tag: 'Extra armour', perk: 'Extra armour, but slower side to side.', move: 'Minigun: washes his whole lane away.', verb: 'Minigun', shout: 'BATH TIME!' },
 };
 const GOT: Record<Power, [name: string, shout: string]> = {
@@ -208,7 +208,7 @@ function hushScene() { $('again2').hidden = true; }
 function onDeath(d: Death) {
   endTrial(); how = d; mode = 'dead'; timers(); deadFor = 0; show(); snd.music(false); $('radio').classList.remove('on'); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); $('pop').classList.remove('go'); ($('health').firstElementChild as HTMLElement).style.width = '0';
   const n = store.get('deaths') + 1; store.set('deaths', n);
-  was = best(cls); record = sim.score > was; if (record) { store.set('best.' + cls, sim.score); void submit({ cls, score: sim.score, seed: sim.seed, ticks: sim.tick, log }); } // now, because the scene can be skipped
+  was = best(cls); record = sim.score > was; if (record) { store.set('best.' + cls, sim.score); void submit({ cls, score: sim.score, seed: sim.seed, ticks: sim.tick, log, rules: RULES }); } // now, because the scene can be skipped
   if (d === 'gulp') { snd.sfx.chomp(); view.bump(0.6); } else if (d === 'vending') { snd.sfx.clang(); setTimeout(() => { if (mode === 'dead') { snd.sfx.thud(); view.bump(1); } }, 660); } else snd.sfx.slip();
   snd.say('scream', 0.12);
   const s = $('scream'); s.classList.remove('go'); void s.offsetWidth; s.classList.add('go');
@@ -278,6 +278,7 @@ function tick() {
     else if (e.t === 'plate') { ouch(); snd.sfx.plate(); view.unplate(sim.x, sim.y, clock); tried('heavy'); view.bump(0.8); pop('SPARE CHEST OFF!'); radio('THAT IS WHY WE PACK TWO!', 2); navigator.vibrate?.(60); }
     else if (e.t === 'jump2') { snd.sfx.jump2(); view.leap(clock); view.bump(0.25); pop('DOUBLE JUMP!'); tried('assault'); }
     else if (e.t === 'slam') { snd.sfx.slam(); view.ring('slam', clock); view.bump(e.n === 5 ? 1 : 0.55); view.burst('forms', sim.lane, sim.dist, clock, [0x46616b, 0x3d5660, 0xff8a00]); pop(e.n === 5 ? 'MEGA BONK!' : `BONK ${e.n}!`); navigator.vibrate?.(70); }
+    else if (e.t === 'kick') { snd.sfx.slam(); view.kick(clock); view.bump(0.9); view.burst('forms', sim.lane, sim.dist, clock, [0x46616b, 0x3d5660, 0xff8a00]); pop(e.n ? `BOOT! ${e.n} FLATTENED!` : 'BOOTS DOWN!'); navigator.vibrate?.(70); }
     else if (e.t === 'block') { snd.sfx.block(); view.guard(clock); tried('bulwark'); view.bump(0.5); pop('BLOCKED!'); }
     else if (e.t === 'saved') { snd.sfx.saved(); view.bump(0.6); pop('HALO SAVED YOU!'); }
     else if (e.t === 'strip') { ouch(); snd.sfx.strip(e.stage); view.strip(e.stage, sim.x, sim.y, clock); view.bump(0.9); layers(); pop(e.lost >= 5 ? `${LOST[e.stage - 1]} COMBO LOST!` : LOST[e.stage - 1]); radio(e.stage === 4 && Math.random() < 0.6 ? HUNT[hunter].doom : pick(OOPS[e.stage - 1]), 2); snd.say('oi', 0.15); navigator.vibrate?.(60); }

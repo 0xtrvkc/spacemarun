@@ -600,6 +600,9 @@ export class View {
   /** A gold glow around his feet: the special is ready. */
   private aura = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ color: 0xffc22e, map: this.spot, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
   boost(now: number) { this.boostAt = now; }
+  private kickAt = -9;
+  /** The Vanguard has landed. */
+  kick(now: number) { this.kickAt = now; this.ring('slam', now); }
   private ripple(x: number, y: number, now: number) {
     const t = (now - this.pulseAt) / 0.7, on = t >= 0 && t < 1, p = this.pulse; p.visible = on; if (!on) return;
     p.position.set(x, y + 0.06, 0); p.scale.setScalar(1 + ease(t) * this.pulseFar); (p.material as T.MeshBasicMaterial).opacity = (1 - t) * 0.8;
@@ -643,7 +646,7 @@ export class View {
     for (const k in this.pools) this.pools[k as Kind].keep(this.live);
     for (const k in this.loot) this.loot[k as Treasure].count = 0;
     for (const c of sim.lootList) if (!c.taken && c.z - dist < SEEN) {
-      const d = c.z - dist, k = sim.dead ? 0 : sim.power.magnet > 0 ? ease(unit(1 - d / 12)) : c.high ? 0 : this.lure(sim, c.lane, d), l = this.loot[c.what]; if (l.count >= LOOT_MAX) continue;
+      const d = c.z - dist, k = sim.dead ? 0 : sim.pulling ? ease(unit(1 - d / 12)) : c.high ? 0 : this.lure(sim, c.lane, d), l = this.loot[c.what]; if (l.count >= LOOT_MAX) continue;
       l.setMatrixAt(l.count++, this.m.compose(this.v.set(mix(laneX(c.lane), sim.x, k), mix(this.path(c.z) + (c.high ? FLY_Y + 0.9 : 0.8) + Math.sin(now * 5 + c.z) * 0.1, this.fell + sim.y + 1, k), -d), this.q.setFromEuler(this.e.set(0, Math.sin(now * 2.5 + c.z * 0.4) * 0.9, 0)), this.s.setScalar(LOOT_SIZE[c.what]))); l.instanceMatrix.needsUpdate = true;
       this.mark(this.airMarks, MARK.ring, 1, unit((48 - d) / 14), this.v.x, this.v.y, this.v.z - 0.1, 1.35 + Math.sin(now * 6 + c.z) * 0.06);
     }
@@ -834,8 +837,10 @@ export class View {
     this.mood(inside ? 'cave' : sim.invasion ?? 'station', Math.min(1, dt * 3)); 
     this.world(sim, dist, now); const fell = this.fell; this.blob.visible = !falling; for (const o of this.heroShade) o.visible = !falling; { const charging = sim.ram > 0; this.face += ((charging ? 0 : Math.PI) - this.face) * Math.min(1, dt * 14); this.runPose(sim.speed * (charging ? 1.3 : 1), dt, y > 0 || falling, sim.slide, charging ? 0 : sim.danger, sim.aloft, !charging);
       if (charging) { if (!sim.slide) h.body.rotation.x = -0.42; h.arms[0].rotation.set(0.35, 0.35, 0.35); } else this.glance(now, sim.slide);
-      if (sim.slamming) { const up = sim.vy > 0; h.body.rotation.x = up ? 0.1 : -0.3; h.arms[0].rotation.set(up ? 2.6 : 0.5, 0, up ? -0.3 : 0.2); h.arms[1].rotation.set(up ? 2.6 : 0.2, 0, 0.3); } }
+      if (sim.slamming && sim.cls === 'vanguard') { /* the kick, below */ }
+      else if (sim.slamming) { const up = sim.vy > 0; h.body.rotation.x = up ? 0.1 : -0.3; h.arms[0].rotation.set(up ? 2.6 : 0.5, 0, up ? -0.3 : 0.2); h.arms[1].rotation.set(up ? 2.6 : 0.2, 0, 0.3); } }
     if (sim.zip > 0) { h.arms[0].rotation.set(3.0, 0, 0.1); h.arms[1].rotation.set(Math.sin(now * 9) * 0.5, 0, 0.9); }
+    if (sim.cls === 'vanguard' && ((sim.slamming && !sim.dead) || (sim.zip > 0 && sim.zip < 22) || now - this.kickAt < 0.16)) { h.body.rotation.x = 0.5; h.legs[0].rotation.x = -1.4; h.legs[1].rotation.x = -1.1; for (const n of h.knees) n.rotation.x = 0; h.arms[0].rotation.set(2.7, 0, -0.5); h.arms[1].rotation.set(2.7, 0, 0.5); } // boots first
     this.rope.visible = sim.zip > 0; if (sim.zip > 0) { const a = this.v.set(x + 0.45, y + fell + 2.5, 0), b = this.s.set(0, 6.4 + fell, -34); this.rope.position.copy(a).add(b).multiplyScalar(0.5); this.rope.scale.set(0.05, 0.05, a.distanceTo(b)); this.rope.lookAt(b); }
     this.ripple(x, fell, now);
     this.powers(sim, now, dt); this.lift += ((sim.aloft ? 1 : 0) - this.lift) * Math.min(1, dt * 5);
