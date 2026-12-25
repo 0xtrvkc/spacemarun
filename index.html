@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spacemarun</title>
+<meta name="claude:search" content="Spacemarun, a rough playable version of a free 3D endless runner in the style of Subway Surfers and Temple Run. A trooper in chunky blue armour flees one of six ridiculous monsters down a three-lane space station, past obstacles that parody grim far-future war stories: paperwork, a holy vending machine, giggling slime, sleepy robot lasers. Orcs, space elves and bugs take turns invading, each with their own enemies, obstacles, colours, music and insults. Squirt them with a water blaster or jump on their heads. Worn metal, reflections and shadows, with a colour code: gold rings to grab, a red glow to dodge, blue targets to shoot. Pick a class: Tactical, Assault, Bulwark, Vanguard or Heavy, each with its own armour, perk and special move. Swipe and tap, double tap for the special, or use the arrow keys, F and E. Each hit knocks off a piece of armour, until he is running naked behind a censor bar. Five temporary power-ups: orc beer, a holy toaster, a used halo, a priest's magnet and Grandad's watch. Every death is a joke with its own report.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#07090d">
+</head>
+<body class="busy" data-mode="title">
+<canvas id="stage" aria-label="The game"></canvas>
+<main id="title">
+  <h1 data-name>Spacemarun</h1>
+  <p id="next"></p>
+  <p id="story"></p>
+  <div id="line" role="group" aria-label="Pick a class"></div>
+  <div id="foot">
+    <div id="pick" class="about" role="status"><b id="c-name"></b><span id="c-perk"></span><span id="c-move" class="move"></span></div>
+    <div id="menu"><button id="play" class="go" type="button">Run!</button>
+    <div class="pair"><button class="learn" type="button">How to play</button><button class="ranks" type="button">Leaderboard</button></div></div>
+  </div>
+  <div class="keylist" role="note" aria-label="Keys" hidden></div>
+</main>
+<div id="ouch"></div>
+<div id="hud">
+  <div id="vital"><div id="gem"><i class="glyph"></i></div><div id="bars"><div id="health"><i></i></div><div id="armour" role="img" data-left="4"><i></i><i></i><i></i></div></div></div>
+  <div id="score">0</div><div id="hud-best"></div>
+  <div id="ammo" role="img"></div>
+  <div id="powers"></div>
+  <div id="boss"><span></span><div><i></i></div></div>
+  <div id="combo" hidden><b id="combo-times"></b><span id="combo-count"></span></div>
+  <div id="special" hidden><div><i class="glyph"></i><b></b><span></span></div><em></em></div>
+  <button id="pause" class="small" type="button">Pause</button>
+  <button id="skip" class="small" type="button">Skip</button>
+  <div id="teach" role="status" hidden><i aria-hidden="true"></i><div><b></b><span></span></div></div>
+  <div id="alarm" aria-hidden="true"></div><div id="pop" aria-hidden="true"></div><div id="radio" role="status"></div>
+</div>
+<div id="scream" aria-hidden="true"></div>
+<div id="again2" hidden>Tap to run again</div>
+<div id="report" class="sheet" hidden>
+  <div id="mission"><b id="r-place"></b><span>Status: <em>Failed</em></span></div>
+  <section id="card" aria-label="Death report">
+    <p id="record" hidden>New best</p>
+    <h2>Defeat</h2><p id="by">Run aborted: <span id="r-by"></span></p>
+    <p id="cause"></p>
+    <dl>
+      <div class="total"><dt>Total score</dt><dd id="r-score"></dd></div><div><dt>Distance</dt><dd id="r-dist"></dd></div><div><dt>Top combo</dt><dd id="r-combo"></dd></div>
+      <div><dt>Enemies beaten</dt><dd id="r-kills"></dd></div><div><dt>Loot</dt><dd id="r-loot"></dd></div><div><dt>Deaths so far</dt><dd id="r-deaths"></dd></div>
+    </dl>
+    <div id="glory"><form hidden><label for="callsign">Put your name on the leaderboard</label><div><input id="callsign" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Your name"><button type="submit">Save</button></div><small role="alert"></small></form><p role="status" hidden></p></div>
+    <button id="again" class="go" type="button">Run again</button>
+    <div class="pair"><button id="change" type="button">Change class</button><button class="ranks" type="button">Leaderboard</button></div>
+  </section>
+</div>
+<div id="paused" class="sheet"><h2>Pause</h2><div id="about" class="about"><b id="p-name"></b><span id="p-perk"></span><span id="p-move" class="move"></span><span id="p-how"></span></div><button id="resume" class="go" type="button">Keep running</button><div class="keylist" role="note" aria-label="Keys" hidden></div></div>
+<div id="board" class="sheet" role="dialog" aria-modal="true" aria-labelledby="b-title" hidden><section>
+  <h2 id="b-title">Leaderboard</h2>
+  <div id="tabs" role="tablist" aria-label="Class"></div>
+  <ol id="rows" tabindex="0"></ol>
+  <div id="mine"></div>
+  <form id="rename"><label for="newname">Your name</label><input id="newname" maxlength="14" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="Not set"><button type="submit">Save</button></form>
+  <p id="where"></p>
+  <button id="b-close" class="go" type="button">Close</button>
+</section></div>
+<button id="mute" class="small" type="button" aria-pressed="true">Sound on</button>
+<div id="sorry" class="sheet"><p>This browser can't show 3D, so the game can't start here. Try Chrome, Safari or Firefox.</p></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

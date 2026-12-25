@@ -1,0 +1,29 @@
+{
+  "name": "spacemarun",
+  "version": "1.0.0",
+  "description": "A free, very silly 3D endless runner that runs in any browser",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build && vite build --config vite.api.ts",
+    "test": "node --experimental-strip-types --no-warnings tests/sim.test.ts && node --experimental-strip-types --no-warnings tests/places.test.ts && node tests/hunters.test.ts && node --experimental-strip-types --no-warnings tests/scores.test.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@fontsource/bowlby-one": "^5.3.1",
+    "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/rajdhani": "^5.3.1",
+    "@types/three": "^0.188.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "private": true,
+  "type": "module"
+}
