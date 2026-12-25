@@ -186,7 +186,7 @@ function endTrial() { if (trial) { trial = null; $('teach').hidden = true; } }
 function tried(c: Class) { if (trial && c === cls) { endTrial(); quietUntil = clock; snd.sfx.near(2); } }
 function endLesson() { lesson = null; endTrial(); teach(null); $('ammo').classList.remove('on'); document.body.classList.remove('teaching'); }
 /** The tutorial. Finishing or skipping it goes straight into a real run. */
-function learn() { hunter = 'gulp'; waiting = true; view.hunt(hunter); start(); lesson = new Tutorial(cls); sim = lesson.sim; special(); document.body.classList.add('teaching'); $('radio').classList.remove('on'); $('alarm').classList.remove('go'); quietUntil = 0; }
+function learn() { hunter = 'gulp'; waiting = true; view.hunt(hunter); start(); lesson = new Tutorial(cls); sim = lesson.sim; special(); document.body.classList.add('teaching'); $('radio').classList.remove('on'); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); quietUntil = 0; }
 function graduate() { const first = !store.get('learned'); store.set('learned', 1); if (first) waiting = true; start(); }
 
 function start() {
@@ -194,7 +194,7 @@ function start() {
   endLesson();
   (document.activeElement as HTMLElement | null)?.blur?.(); // so Space shoots instead of pressing a hidden button
   snd.unlock(); snd.hush(); snd.setMuted(muted);
-  sim = new Sim(Math.floor(Math.random() * 2 ** 32), cls); prev.x = prev.y = prev.dist = 0; queue = []; log = []; acc = 0; reported = false; view.dress(cls); view.reset(); layers(); ammo(); $('alarm').classList.remove('go'); snd.mood(null);
+  sim = new Sim(Math.floor(Math.random() * 2 ** 32), cls); prev.x = prev.y = prev.dist = 0; queue = []; log = []; acc = 0; reported = false; view.dress(cls); view.reset(); layers(); ammo(); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); snd.mood(null);
   shown = 0; $('combo').hidden = true; timers(); $('report').hidden = true; $('scream').classList.remove('go'); $('pop').classList.remove('go'); mode = 'run'; paused = false; show(); snd.music(true); stepAt = 0;
   const first = store.get('deaths') === 0;
   if (store.get('learned')) placard(0, false);
@@ -206,7 +206,7 @@ let closeAt = 0;
 /** What was still going to be said and heard over a scene that has been skipped. */
 function hushScene() { $('again2').hidden = true; }
 function onDeath(d: Death) {
-  endTrial(); how = d; mode = 'dead'; timers(); deadFor = 0; show(); snd.music(false); $('radio').classList.remove('on'); $('alarm').classList.remove('go'); $('pop').classList.remove('go'); ($('health').firstElementChild as HTMLElement).style.width = '0';
+  endTrial(); how = d; mode = 'dead'; timers(); deadFor = 0; show(); snd.music(false); $('radio').classList.remove('on'); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); $('pop').classList.remove('go'); ($('health').firstElementChild as HTMLElement).style.width = '0';
   const n = store.get('deaths') + 1; store.set('deaths', n);
   was = best(cls); record = sim.score > was; if (record) { store.set('best.' + cls, sim.score); void submit({ cls, score: sim.score, seed: sim.seed, ticks: sim.tick, log }); } // now, because the scene can be skipped
   if (d === 'gulp') { snd.sfx.chomp(); view.bump(0.6); } else if (d === 'vending') { snd.sfx.clang(); setTimeout(() => { if (mode === 'dead') { snd.sfx.thud(); view.bump(1); } }, 660); } else snd.sfx.slip();
@@ -269,7 +269,7 @@ function tick() {
     else if (e.t === 'fade') snd.sfx.fade();
     else if (e.t === 'squirt') { if (e.auto) snd.sfx.gun(); else snd.sfx.squirt(); view.squirt(e.lane, e.reach, clock); }
     else if (e.t === 'kill') { snd.sfx.kill(e.kind, e.by === 'stomp'); view.burst(e.kind, e.lane, e.z, clock); view.bump(e.by === 'stomp' ? 0.4 : 0.15); pop(`${e.by === 'stomp' ? 'STOMP!' : e.by === 'slam' ? 'SQUASHED!' : pick(SPLAT)} +${e.points}`); }
-    else if (e.t === 'invade') { const r = RAID[e.faction], a = $('alarm'); a.textContent = r.name; a.dataset.who = e.faction; a.classList.remove('go'); void a.offsetWidth; a.classList.add('go'); snd.sfx.alarm(); snd.mood(e.faction); radio(r.panic, 2.4); tauntAt = clock + 5; navigator.vibrate?.([40, 60, 40]); }
+    else if (e.t === 'invade') { const r = RAID[e.faction], a = $('alarm'); a.textContent = r.name; a.dataset.who = e.faction; a.classList.remove('go'); void a.offsetWidth; a.classList.add('go'); const edge = $('raid'); edge.dataset.who = e.faction; edge.classList.remove('go'); void edge.offsetWidth; edge.classList.add('go'); snd.sfx.alarm(); snd.mood(e.faction); radio(r.panic, 2.4); tauntAt = clock + 5; navigator.vibrate?.([40, 60, 40]); }
     else if (e.t === 'repelled') { snd.mood(null); snd.sfx.power(); pop(`INVASION SURVIVED! +${e.points}`); }
     else if (e.t === 'fall') { radio('WHO TOOK THE FLOOR?!', 1.8); snd.say('scream', 0.05); snd.sfx.fall(); }
     else if (e.t === 'crater') { if (!lesson) placard(legAt(sim.dist) + 1, true); snd.sfx.thud(); view.bump(0.9); view.burst('forms', sim.lane, sim.dist + 1, clock, [0x6b5138, 0x4a3828, 0x8a6b48]); navigator.vibrate?.(50); }
