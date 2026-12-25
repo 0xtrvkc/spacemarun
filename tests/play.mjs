@@ -19,7 +19,7 @@ const cdp = await c.newCDPSession(m), swipe = async (dx, dy) => { const f = (typ
 assert.deepEqual(await swipe(-80, 5), [0, false, false]); assert.deepEqual(await swipe(80, 5), [1, false, false]); assert.equal((await swipe(4, -80))[1], true); await m.evaluate(() => { for (let i = 0; i < 24; i++) game.advance(1 / 30); }); assert.equal((await swipe(4, 80))[2], true);
 await m.evaluate(() => { game.advance(0.8); }); const before = await m.evaluate(() => game.sim.shots); await m.touchscreen.tap(200, 400); assert.equal(await m.evaluate(() => { game.advance(0.05); return game.sim.shots; }), before - 1, 'a tap squirts');
 await m.evaluate(() => { game.advance(0.4); game.sim.charge = 24; }); await m.touchscreen.tap(200, 400); await m.touchscreen.tap(202, 402); assert.equal(await m.evaluate(() => { game.advance(0.05); return game.sim.scan > 0; }), true, 'a double tap uses the special');
-// The diamond sits under the thumb, so it only shows: swipes over it steer, and one tap on it never spends the special.
+// The diamond only shows: swipes over it steer, and one tap on it never spends the special.
 const dial = await m.locator('#special > div').boundingBox(), cx = dial.x + dial.width / 2, cy = dial.y + dial.height / 2, fingers = await c.newCDPSession(m);
 const finger = (type, x, y) => fingers.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
 const flick = async (x, y, dx, dy) => { await finger('touchStart', x, y); if (dx || dy) await finger('touchMove', x + dx, y + dy); await finger('touchEnd'); };

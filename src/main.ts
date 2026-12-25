@@ -120,13 +120,13 @@ let log: Input[] = [];
 let queue: Act[] = [], quietUntil = 0, muted = store.get('muted') === 1;
 
 const chips = Object.fromEntries((Object.keys(GOT) as Power[]).map((k) => { const c = document.createElement('div'); c.className = 'chip'; c.dataset.power = k; c.textContent = GOT[k][0]; c.hidden = true; $('powers').append(c); return [k, c]; })) as unknown as Record<Power, HTMLElement>;
-/** The special: a big diamond by his thumb. It fills with loot, then says what to do. It only shows: a double tap anywhere uses it. */
+/** The special: a diamond under Pause. It fills with loot, then says what to do. It only shows: a double tap anywhere uses it. */
 let filled = -1;
 function special() {
   const el = $('special'), c = CLASS[cls], on = sim.bonk > 0 ? sim.bonk / BONK : sim.scan > 0 ? sim.scan / SCAN : sim.ram > 0 ? sim.ram / RAM : sim.zip > 0 ? sim.zip / ZIP : sim.gun > 0 ? sim.gun / GUN : 0, state = !sim.cls ? 'off' : on ? 'on' : sim.charged ? 'full' : 'fill', at = Math.min(CHARGE, sim.charge);
   if (el.dataset.state !== state || el.dataset.cls !== cls || filled !== at) {
     const grew = state !== 'on' && at > filled && filled >= 0; filled = at; el.dataset.state = state; el.dataset.cls = cls; el.hidden = state === 'off';
-    el.querySelector('b')!.textContent = c.verb; el.querySelector('span')!.textContent = state === 'full' ? 'Ready!' : state === 'on' ? '' : `${at}/${CHARGE}`; el.querySelector('em')!.textContent = state === 'full' ? (touch ? 'Double tap anywhere!' : 'Press E!') : '';
+    el.querySelector('b')!.textContent = c.verb; el.querySelector('span')!.textContent = state === 'full' ? 'Ready!' : state === 'on' ? '' : `${at}/${CHARGE}`; el.querySelector('em')!.textContent = state === 'full' ? (touch ? 'Double tap!' : 'Press E!') : '';
     if (grew) { const d = el.firstElementChild!; d.classList.remove('up'); void (d as HTMLElement).offsetWidth; d.classList.add('up'); }
   }
   el.style.setProperty('--k', (on || at / CHARGE).toFixed(3)); document.body.classList.toggle('scan', mode === 'run' && sim.scan > 0);
@@ -273,7 +273,7 @@ function tick() {
     else if (e.t === 'repelled') { snd.mood(null); snd.sfx.power(); pop(`INVASION SURVIVED! +${e.points}`); }
     else if (e.t === 'fall') { radio('WHO TOOK THE FLOOR?!', 1.8); snd.say('scream', 0.05); snd.sfx.fall(); }
     else if (e.t === 'crater') { if (!lesson) placard(legAt(sim.dist) + 1, true); snd.sfx.thud(); view.bump(0.9); view.burst('forms', sim.lane, sim.dist + 1, clock, [0x6b5138, 0x4a3828, 0x8a6b48]); navigator.vibrate?.(50); }
-    else if (e.t === 'charged') { snd.sfx.charged(); if (!lesson && clock > quietUntil - 0.6) radio(`${touch ? 'DOUBLE TAP ANYWHERE' : 'PRESS E'} TO ${CLASS[cls].verb.toUpperCase()}!`, 1.6); }
+    else if (e.t === 'charged') { snd.sfx.charged(); if (!lesson) pop(`${CLASS[cls].verb} ready!`); if (!lesson && clock > quietUntil - 0.6) radio(`${touch ? 'DOUBLE TAP ANYWHERE' : 'PRESS E'} TO ${CLASS[cls].verb.toUpperCase()}!`, 1.6); }
     else if (e.t === 'special') { snd.sfx.special(e.cls); radio(CLASS[e.cls].shout, 1.8); if (e.cls === 'tactical') view.ring('scan', clock); else if (e.cls === 'assault') view.boost(clock); view.bump(0.3); navigator.vibrate?.(40); }
     else if (e.t === 'plate') { ouch(); snd.sfx.plate(); view.unplate(sim.x, sim.y, clock); tried('heavy'); view.bump(0.8); pop('SPARE CHEST OFF!'); radio('THAT IS WHY WE PACK TWO!', 2); navigator.vibrate?.(60); }
     else if (e.t === 'jump2') { snd.sfx.jump2(); view.leap(clock); view.bump(0.25); pop('DOUBLE JUMP!'); tried('assault'); }
@@ -342,7 +342,7 @@ addEventListener('keydown', (e) => {
 });
 // Swipes count as soon as the finger has moved far enough, wherever it started. A short flick counts when it lifts. Only a touch that stayed put is a tap: squirt.
 const SWIPE = 22, FLICK = 10;
-/** When the last tap was: a second one right after it, anywhere, uses the special if that is ready. The diamond itself is no button: it sits under the thumb. */
+/** When the last tap was: a second one right after it, anywhere, uses the special if that is ready. The diamond only shows the charge and is no button. */
 let tapped = -9999;
 /** Every finger on the glass, so that a resting thumb never swallows the other one's swipe. */
 const fingers = new Map<number, { x: number; y: number; used: boolean }>();
