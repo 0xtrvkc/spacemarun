@@ -1,0 +1,11 @@
+{
+ "players": {
+  "test": {
+   "name": "Test Dummy",
+   "best": {
+    "tactical": 1
+   },
+   "at": "2026-12-25"
+  }
+ }
+}
