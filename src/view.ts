@@ -791,18 +791,18 @@ export class View {
   /** Fits all of them into this part of the screen, and says where each of them ended up. */
   lineup(at: { x: number; y: number; width: number; height: number }) {
     if (!this.stands.length) {
-      for (let i = 0; i < CLASSES.length; i++) { const p = part(drum, mat(0x46525f, { rough: 0.45, metal: 0.4 }), 0, 0, 0); this.stands.push(p); this.stage0.add(p); }
+      for (let i = 0; i < CLASSES.length; i++) { const p = part(drum, mat(0x7c91a3, { rough: 0.6, metal: 0.1 }), 0, 0, 0); this.stands.push(p); this.stage0.add(p); }
       this.cap = part(drum, mat(0x5fb4e0, { rough: 0.3, wear: 0, glow: 0.25 }), 0, 0, 0, 2.06, 0.14, 2.06); this.stage0.add(this.cap, part(box, mat(0x2c343e), 0, -5.5, 1.6, 40, 10, 7)); this.scene.add(this.stage0);
     }
-    const tall = at.width < at.height * 1.3, wide = tall ? 8.2 : at.width < 420 ? 12.4 : 11.4, high = tall ? 7.5 : 4.3, low = tall ? -1.35 : -0.75;
-    this.spots = tall ? [-3.15, -1.05, 1.05, 3.15].map((x) => ({ x, y: 3.75, z: 1.4 })).concat([-2.4, 0, 2.4].map((x) => ({ x, y: 0, z: 0 }))) : CLASSES.map((_, i) => ({ x: (i - 3) * 1.6, y: i % 2 ? 0.9 : 0, z: i % 2 ? 0.9 : 0 }));
+    const tall = innerWidth < innerHeight * 0.9, wide = tall ? 7.75 : 11.4, high = tall ? 6.4 : 4.6, low = tall ? -0.62 : -1; // names go under their feet, never over them
+    this.spots = tall ? [-2.95, -0.98, 0.98, 2.95].map((x) => ({ x, y: 3.3, z: 0.7 })).concat([-2.45, 0, 2.45].map((x) => ({ x, y: 0, z: 0 }))) : CLASSES.map((_, i) => ({ x: (i - 3) * 1.6, y: i % 2 ? 0.9 : 0, z: i % 2 ? 0.9 : 0 }));
     if (!this.lined) for (const k of CLASSES) { const h = this.made(k); h.wear(0); h.plate.visible = true; for (const l of h.lost) l.visible = false; this.scene.add(h.root); }
     this.lined = true; this.station(false);
     const w = innerWidth, h = innerHeight, px = Math.min(at.width / wide, at.height / high), half = Math.tan((21 * Math.PI) / 180), far = h / (2 * half * px), middle = low + high / 2 - (h / 2 - at.y - at.height / 2) / px;
     this.cam.fov = 42; this.cam.updateProjectionMatrix(); this.cam.position.set(0, middle, -far); this.cam.rotation.set(0, Math.PI, 0);
     return this.spots.map((s, i) => {
       this.stands[i].scale.set(1.9, s.y + 0.5, 1.9); this.stands[i].position.set(-s.x, (s.y - 0.5) / 2, s.z);
-      const k = px * (far / (far + s.z)), y = (v: number) => h / 2 - (v - middle) * k, top = y(s.y + 2.45); return { x: w / 2 + s.x * k, y: top, w: (tall ? (s.y ? 2.05 : 2.3) : 1.56) * k, h: y(s.y - (tall ? 1 : 0.2)) - top };
+      const k = px * (far / (far + s.z)), y = (v: number) => h / 2 - (v - middle) * k, top = y(s.y + 2.45); return { x: w / 2 + s.x * k, y: top, w: (tall ? (s.y ? 1.92 : 2.38) : 1.56) * k, h: y(s.y - (tall ? 0.08 : 0.1)) - top };
     });
   }
   /** Standing about, breathing. */
@@ -835,11 +835,11 @@ export class View {
     this.clear(); this.floorMarks.count = this.airMarks.count = 0; this.debris(0, now); this.setJaws(0, now); this.trail.visible = this.pulse.visible = this.rope.visible = this.blob.visible = false; this.station(false);
     CLASSES.forEach((kind, i) => {
       const h = this.made(kind), s = this.spots[i], mine = h === this.hero, a = this.calm ? 0 : now * 1.15 - i * 0.55; if (mine) this.runPose(11, dt, false, 0, 0, false, false); else this.stand(h, now + i);
-      this.grown[i] += ((mine ? 1.14 : 0.98) - this.grown[i]) * Math.min(1, dt * 10); h.root.visible = true; h.root.scale.setScalar(this.grown[i]); h.root.position.set(-s.x, s.y + (mine ? 0.08 : 0), s.z); h.root.rotation.set(0, a - 0.5 * Math.sin(a), 0);
+      this.grown[i] += ((mine ? 1.2 : 1) - this.grown[i]) * Math.min(1, dt * 10); h.root.visible = true; h.root.scale.setScalar(this.grown[i]); h.root.position.set(-s.x, s.y + (mine ? 0.08 : 0), s.z); h.root.rotation.set(0, a - 0.5 * Math.sin(a), 0);
       if (mine) { this.cap.position.set(-s.x, s.y + 0.01, s.z); this.aura.visible = true; this.aura.position.set(-s.x, s.y + 0.1, s.z); this.aura.scale.setScalar(4 + Math.sin(now * 5) * 0.3); }
     });
     { const b = this.beast(this.hunter), [size, up, back] = b.title; this.show(this.hunter); b.idle(this.calm ? 0 : now); b.body.scale.setScalar(size); b.body.position.set(Math.sin(now * 1.1) * 0.25, this.hunter === 'gulp' ? this.spots[1].y + 0.6 - 3.4 * size : up, back + Math.sin(now * 1.1) * 0.5); }
-    world.uFog.value.set(0x0b1a26).convertLinearToSRGB(); world.uLamp.value.set(0xcfe6ff); world.uSky.value.set(0x35566e); world.uGround.value.set(0x15181e); // an armoury at night
+    world.uFog.value.set(0x0b1a26).convertLinearToSRGB(); world.uLamp.value.set(0xe6f2ff).multiplyScalar(1.35); world.uSky.value.set(0x6d93ae); world.uGround.value.set(0x3a4654); // an armoury at night
     world.uRib.value = 1; world.uRoof.value = this.spots[1].y + 3.4; this.gl.render(this.scene, this.cam); // no pace(): this says nothing about how a run will do
   }
 

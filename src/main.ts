@@ -107,7 +107,7 @@ function showClass() {
   lineup();
 }
 /** All of them stand on the title screen. Each gets a button right over him. */
-const who = CLASSES.map((c) => { const b = document.createElement('button'), s = document.createElement('span'), t = document.createElement('small'); t.textContent = CLASS[c].tag; b.type = 'button'; b.className = 'who'; b.id = 'who-' + c; s.textContent = CLASS[c].name; s.append(t); const g = document.createElement('i'); g.className = 'glyph'; b.dataset.cls = c; b.append(g, s); b.addEventListener('click', () => { snd.unlock(); choose(CLASSES.indexOf(c) - CLASSES.indexOf(cls)); b.blur(); }); $('line').append(b); return b; });
+const who = CLASSES.map((c) => { const b = document.createElement('button'), s = document.createElement('span'), t = document.createElement('small'); t.textContent = CLASS[c].tag; b.type = 'button'; b.className = 'who'; b.id = 'who-' + c; s.textContent = CLASS[c].name; s.append(t); b.append(s); b.addEventListener('click', () => { snd.unlock(); choose(CLASSES.indexOf(c) - CLASSES.indexOf(cls)); b.blur(); }); $('line').append(b); return b; });
 function lineup() {
   if (mode !== 'title') return; const r = $('line').getBoundingClientRect(); if (r.height < 20) return;
   view.lineup(r).forEach((p, i) => { const s = who[i].style; s.left = `${p.x - p.w / 2 - r.x}px`; s.top = `${p.y - r.y}px`; s.width = `${p.w}px`; s.height = `${p.h}px`; who[i].setAttribute('aria-pressed', String(CLASSES[i] === cls)); });
