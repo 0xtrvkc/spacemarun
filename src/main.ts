@@ -148,6 +148,9 @@ function combo() {
 }
 const layers = () => { const left = LAYERS - sim.stage, a = $('armour'); a.dataset.left = String(left); a.setAttribute('aria-label', `${left} of ${LAYERS} layers left`); ($('health').firstElementChild as HTMLElement).style.width = left ? '100%' : '38%'; }; // three plates, then the bar itself
 let tank = -1, tauntAt = 0;
+/** Metres so far, and for the Heavy how many more until his next explosive bullet. */
+let metres = '';
+const far = () => { const m = `${Math.floor(sim.dist).toLocaleString()} m`, b = cls === 'heavy' && !lesson ? (sim.boom ? 'Boom ready' : `Boom in ${Math.max(1, Math.ceil(sim.boomAt - sim.dist))} m`) : ''; if (m + b === metres) return; metres = m + b; const [x, y] = $('far').children; x.textContent = m; y.textContent = b; };
 const ammo = () => { $('ammo').classList.toggle('boom', sim.boom); if (sim.shots === tank) return; tank = sim.shots; const a = $('ammo'); a.setAttribute('aria-label', `${tank} of ${SHOTS} squirts left`); [...a.children].forEach((c, i) => c.classList.toggle('used', i >= tank)); };
 $('ammo').append(...Array.from({ length: SHOTS }, () => document.createElement('i')));
 const show = () => { document.body.dataset.mode = paused ? 'paused' : mode; };
@@ -337,7 +340,7 @@ function advance(dt: number) {
     acc += sim.power.watch > 0 ? dt * SLOW : dt * (lesson?.rate ?? 1); while (acc >= 1 / HZ && mode === 'run') { acc -= 1 / HZ; tick(); }
   }
   if (mode === 'run') {
-    snd.pump(sim.speed * (sim.power.watch > 0 ? SLOW : 1)); timers(); special(); tryOut(); combo(); ammo(); snd.danger(sim.danger); view.play(sim, prev, acc * HZ, clock, dt);
+    snd.pump(sim.speed * (sim.power.watch > 0 ? SLOW : 1)); timers(); special(); tryOut(); combo(); ammo(); far(); snd.danger(sim.danger); view.play(sim, prev, acc * HZ, clock, dt);
     { const n = sim.score.toLocaleString(), el = $('score'); if (el.textContent !== n) { el.textContent = n; el.dataset.pad = '00000'.slice(String(sim.score).length); } ($('boss').querySelector('i') as HTMLElement).style.setProperty('--k', (0.12 + sim.danger * 0.88).toFixed(2)); } if (clock > quietUntil) $('radio').classList.remove('on');
   } else if (mode === 'dead') {
     const before = deadFor; deadFor += dt; scene(before); view.death(sim, how, deadFor, clock, dt);

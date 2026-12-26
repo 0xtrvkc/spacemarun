@@ -60,6 +60,7 @@ kbd { min-width: 24px; padding: 3px 6px; text-align: center; font: 600 14px/1.2 
 /* The Bulwark's free block is a small shield that fills up. */
 #armour[data-shield=up]::after, #armour[data-shield=down]::after { content: ''; order: 10; flex: none; width: 17px; height: 20px; margin: -14px 0 0 3px; background: linear-gradient(to top, var(--gold) calc(var(--k, 1) * 100%), rgb(8 11 16 / .85) 0); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); } #armour[data-shield=down]::after { opacity: .75; } #armour[data-shield=up]::after { animation: ready .3s 4 alternate; }
 #score { margin-top: 8px; font: 700 clamp(30px, 4vw, 44px)/1 var(--head); letter-spacing: .01em; color: #fff; text-shadow: 0 2px 4px rgb(0 0 0 / .8); } #score::before { content: attr(data-pad); color: rgb(200 200 196 / .4); text-shadow: none; }
+#far { display: flex; align-items: baseline; gap: 9px; margin-top: 2px; font: 600 17px/1.1 var(--body); color: #dfe5e8; text-shadow: 0 1px 3px #000; } #far b { font: inherit; } #far span { color: #ffb02e; } #far span:empty { display: none; }
 #hud-best { font-size: 17px; color: var(--dim); text-shadow: 0 1px 3px #000; }
 #ammo { display: flex; align-items: flex-end; gap: 4px; margin-top: 8px; } #ammo i { width: 7px; height: 16px; background: linear-gradient(#c9f6ff, #38b6d6); clip-path: polygon(0 28%, 50% 0, 100% 28%, 100% 100%, 0 100%); transition: .15s; } /* the Heavy's explosive bullet waits in front of the water */ #ammo.boom::before { content: ''; width: 13px; height: 24px; margin-right: 4px; background: linear-gradient(#fff3c0, #ffb02e 45%, #ff5a1e); clip-path: polygon(0 34%, 50% 0, 100% 34%, 100% 100%, 0 100%); animation: boom .5s ease-in-out infinite alternate; } #ammo i.used { background: rgb(150 160 170 / .35); }
 #powers { display: grid; gap: 6px; margin-top: 10px; justify-items: start; }
@@ -150,7 +151,7 @@ kbd { min-width: 24px; padding: 3px 6px; text-align: center; font: 600 14px/1.2 
 #title { transition: opacity .3s; } [data-mode=intro] #title { opacity: 0; pointer-events: none; }
 #film i { position: fixed; left: 0; right: 0; height: 9vh; background: #000; pointer-events: none; transition: transform .45s ease; } #film i:first-child { top: 0; transform: translateY(-101%); } #film i:last-child { bottom: 0; transform: translateY(101%); } [data-mode=intro] #film i { transform: none; }
 [data-mode=intro] #mute, [data-mode=run] #mute, [data-mode=dead] :is(#pause, #combo, #powers, #ammo, #boss, #special), [data-mode=paused] :is(#pause, #radio, #boss, #special) { display: none; } [data-mode=dead]:has(#report:not([hidden])) #hud { visibility: hidden; }
-#skip, .teaching :is(#pause, #score, #hud-best, #vital, #combo, #powers, #boss) { display: none; } .teaching #skip { display: block; } .teaching #ammo:not(.on) { visibility: hidden; }
+#skip, .teaching :is(#pause, #score, #far, #hud-best, #vital, #combo, #powers, #boss) { display: none; } .teaching #skip { display: block; } .teaching #ammo:not(.on) { visibility: hidden; }
 [data-mode=dead] #radio { bottom: max(9vh, 62px) !important; }
 .no3d #sorry { visibility: visible; }
 @media (max-aspect-ratio: 9/10) {
