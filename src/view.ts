@@ -238,7 +238,7 @@ const LOOT_SIZE: Record<Treasure, number> = { tooth: 1.05, ration: 1.1, coffee: 
 const POWER_GLOW: Record<Power, number> = { beer: 0x9bd32f, toaster: 0xff8a00, halo: 0xffd84a, magnet: 0xff5a7a, watch: 0x6ff2e4 };
 
 /** How far ahead things are drawn. A scan lays out the course further than that. */
-const SEEN = 132;
+const SEEN = 132, FIRES = 10;
 const TRAIL = 110, TRAIL_STEP = 0.7;
 function ribbon() {
   const g = new T.BufferGeometry(), n = (TRAIL + 1) * 2, uv = new Float32Array(n * 2), index: number[] = [];
@@ -397,7 +397,7 @@ export class View {
 
     this.chunks = inst(solid(bevelled(1, 1, 1, 0.12), { rough: 0.45, metal: 0.2, wear: 0.6 }), new Surf(0xffffff), BURSTS * CHUNKS); this.chunks.visible = false;
     for (let i = 0; i < BURSTS * CHUNKS; i++) { this.chunks.setColorAt(i, this.tint.set(0xffffff)); this.chunkV.push({ v: new T.Vector3((rnd() - 0.5) * 9, 2 + rnd() * 6, 9 + rnd() * 9), s: new T.Vector3(0.18 + rnd() * 0.5, 0.14 + rnd() * 0.3, 0.12 + rnd() * 0.3) }); }
-    s.add(this.jet, this.sideJet, this.sentryJet, this.post.root, this.rope); this.sideJet.visible = this.sentryJet.visible = false; this.rope.visible = false; this.jet.visible = false;
+    this.fire.frustumCulled = false; this.fire.visible = false; s.add(this.fire, this.jet, this.sideJet, this.sentryJet, this.post.root, this.rope); this.sideJet.visible = this.sentryJet.visible = false; this.rope.visible = false; this.jet.visible = false;
 
     // He is seen from behind the thing that chases him, so it closes in round the edges of the screen.
     { let t = 0; try { t = Number(localStorage.getItem('spacemarun.tier')) || 0; } catch { /* private window */ } if (t) { this.tier = this.from = Math.min(3, t - 1); setLite(this.tier >= 2); this.ratio = Math.min(this.ratio, [2, 1.5, 1.5, 1.1][this.tier]); } } // one step better than last time, in case it was a bad day
@@ -556,8 +556,6 @@ export class View {
     this.chunks.instanceColor!.needsUpdate = true;
   }
   /** One layer flies off. */
-  /** The Heavy's spare chest comes off. */
-  unplate(x: number, y: number, now: number) { this.star.start(now, x, y); this.hitAt = now; this.hitX = x; this.hitY = y; this.loose = 4; this.hero.lost.forEach((l, i) => { l.visible = i === 4; }); }
   private loose = 0;
   strip(stage: number, x: number, y: number, now: number) { this.star.start(now, x, y); this.stage = stage; this.hitAt = now; this.hitX = x; this.hitY = y; this.loose = stage - 1; this.hero.wear(stage); this.hero.lost.forEach((l, i) => { l.visible = i === stage - 1; }); }
   private debris(dist: number, now: number) {
@@ -578,11 +576,11 @@ export class View {
   /** The Bulwark's own shield: glowing while it will take a hit, switched off until it is back. */
   private ward(up: boolean, now: number, full = 1) { const w = this.hero.ward; if (!w) return; w.off.visible = !up; (w.off.material as T.ShaderMaterial).uniforms.uK.value = full; w.rim.forEach((m, i) => { m.visible = up; (m.material as T.MeshBasicMaterial).opacity = (i ? 0.32 : 0.75) + Math.sin(now * 5) * (i ? 0.14 : 0.2); }); }
   /** Back to an ordinary, unassisted marine. */
-  private plain() { this.ghost(1); this.hero.turret?.rotation.set(0, 0, 0); this.side.at = this.sentry.at = -9; this.sideJet.visible = this.sentryJet.visible = this.post.root.visible = false; for (const k in this.badges) this.badges[k as Power].visible = false; this.bubble.visible = this.jets.visible = false; this.skin.color.set(0xffffff); }
+  private plain() { this.ghost(1); this.hero.turret?.rotation.set(0, 0, 0); this.side.at = this.sentry.at = -9; this.boomAt = -9; this.fire.visible = this.sideJet.visible = this.sentryJet.visible = this.post.root.visible = false; for (const k in this.badges) this.badges[k as Power].visible = false; this.bubble.visible = this.jets.visible = false; this.skin.color.set(0xffffff); }
   private powers(sim: Sim, now: number, dt: number) {
     const on = (k: Power) => sim.power[k] > 0 && (sim.power[k] > 75 || Math.sin(now * 16) > -0.2); // flickers just before it stops
     let n = 0; for (const k of ['beer', 'halo', 'magnet', 'watch'] as const) { const b = this.badges[k]; b.visible = on(k); if (sim.power[k] > 0) { b.scale.setScalar(k === 'halo' ? 0.8 : k === 'beer' ? 0.42 : 0.55); b.position.set(0, 2.45 + n++ * 0.55 + Math.sin(now * 4) * 0.05, 0); b.rotation.y = k === 'halo' ? 0 : now * 3; } }
-    const t = this.badges.toaster; t.visible = sim.power.toaster > 0; this.hero.plate.visible = sim.plate && this.stage < 2; this.ward(sim.shielded, now, 1 - Math.max(0, sim.shieldAt - sim.dist) / sim.shieldEvery); this.jets.visible = t.visible || now - this.boostAt < 0.4 || (this.blast.far(now) > 0.72 && this.blast.far(now) < 1.25 && sim.y > 0) || (sim.slamming && sim.vy > 0); if (this.jets.visible) { t.position.set(0, 1.35, 1.15); t.scale.setScalar(0.75); this.jets.children.forEach((j, i) => { const kick = unit(1.25 - this.blast.far(now)) * 1.6 * Number(this.blast.far(now) < 1.25); j.scale.set(0.3, 1.2 + kick + Math.sin(now * 45 + i * 2) * 0.35, 0.3); }); }
+    const t = this.badges.toaster; t.visible = sim.power.toaster > 0; this.hero.plate.visible = this.stage < 2; this.ward(sim.shielded, now, 1 - Math.max(0, sim.shieldAt - sim.dist) / sim.shieldEvery); this.jets.visible = t.visible || now - this.boostAt < 0.4 || (this.blast.far(now) > 0.72 && this.blast.far(now) < 1.25 && sim.y > 0) || (sim.slamming && sim.vy > 0); if (this.jets.visible) { t.position.set(0, 1.35, 1.15); t.scale.setScalar(0.75); this.jets.children.forEach((j, i) => { const kick = unit(1.25 - this.blast.far(now)) * 1.6 * Number(this.blast.far(now) < 1.25); j.scale.set(0.3, 1.2 + kick + Math.sin(now * 45 + i * 2) * 0.35, 0.3); }); }
     this.bubble.visible = on('halo') || now - this.guardAt < 0.7 || (sim.ram > 0 && (sim.ram > 60 || Math.sin(now * 16) > -0.2)); this.bubble.scale.setScalar(2.75 + Math.sin(now * 6) * 0.08);
     if (on('beer')) this.skin.color.setRGB(0.55, 1.5, 0.5); else this.skin.color.set(0xffffff);
     { const t = now - this.hitAt; if (t >= 0 && t < 0.09) this.skin.color.setScalar(9); else if (t >= 0 && sim.safeTicks > 0 && t < 1.3 && t % 0.2 < 0.1) this.skin.color.multiplyScalar(this.calm ? 1.7 : 3.2); } // white at first, then blinking for as long as nothing can hurt him
@@ -622,6 +620,17 @@ export class View {
   private kickAt = -9;
   /** The Vanguard has landed. */
   kick(now: number) { this.kickAt = now; this.ring('slam', now); }
+  /** The Heavy's explosive bullet: a row of fireballs that runs away down his lane. */
+  boom(lane: number, now: number) { this.boomAt = now; this.boomX = laneX(lane); }
+  private boomAt = -9; private boomX = 0; private fire = new T.InstancedMesh(new T.IcosahedronGeometry(1, 2), new T.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: T.AdditiveBlending }), FIRES * 2);
+  private flames(dist: number, now: number) {
+    const u = now - this.boomAt, on = u >= 0 && u < 0.95, m = this.fire; m.visible = on; if (!on) return;
+    for (let i = 0; i < FIRES * 2; i++) {
+      const n = i >> 1, core = i & 1, z = 4 + n * 6.2, t = unit((u - n * 0.045) / 0.45), big = t <= 0 || t >= 1 ? 0 : (0.5 + ease(t) * 1.5) * (core ? 0.55 : 1), heat = (1 - t) ** 1.5;
+      this.m.compose(this.v.set(this.boomX + Math.sin(n * 2.3) * 0.25, this.path(dist + z) + 0.9 + t * 0.7, -z), this.q.setFromEuler(this.e.set(n, u * 3, n * 2)), this.s.setScalar(big)); m.setMatrixAt(i, this.m); m.setColorAt(i, core ? this.tint.setRGB(1.6 * heat, 1.2 * heat, 0.5 * heat) : this.tint.setRGB(1.1 * heat, 0.36 * heat, 0.05 * heat));
+    }
+    m.instanceMatrix.needsUpdate = true; m.instanceColor!.needsUpdate = true;
+  }
   private ripple(x: number, y: number, now: number) {
     const t = (now - this.pulseAt) / 0.7, on = t >= 0 && t < 1, p = this.pulse; p.visible = on; if (!on) return;
     p.position.set(x, y + 0.06, 0); p.scale.setScalar(1 + ease(t) * this.pulseFar); (p.material as T.MeshBasicMaterial).opacity = (1 - t) * 0.8;
@@ -861,7 +870,7 @@ export class View {
     if (sim.zip > 0) { h.arms[0].rotation.set(3.0, 0, 0.1); h.arms[1].rotation.set(Math.sin(now * 9) * 0.5, 0, 0.9); }
     if (sim.cls === 'vanguard' && ((sim.slamming && !sim.dead) || (sim.zip > 0 && sim.zip < 22) || now - this.kickAt < 0.16)) { h.body.rotation.x = 0.5; h.legs[0].rotation.x = -1.4; h.legs[1].rotation.x = -1.1; for (const n of h.knees) n.rotation.x = 0; h.arms[0].rotation.set(2.7, 0, -0.5); h.arms[1].rotation.set(2.7, 0, 0.5); } // boots first
     this.rope.visible = sim.zip > 0; if (sim.zip > 0) { const a = this.v.set(x + 0.45, y + fell + 2.5, 0), b = this.s.set(0, 6.4 + fell, -34); this.rope.position.copy(a).add(b).multiplyScalar(0.5); this.rope.scale.set(0.05, 0.05, a.distanceTo(b)); this.rope.lookAt(b); }
-    this.ripple(x, fell, now);
+    this.ripple(x, fell, now); this.flames(dist, now);
     this.powers(sim, now, dt); this.lift += ((sim.aloft ? 1 : 0) - this.lift) * Math.min(1, dt * 5);
     h.root.position.set(x, y + fell, 0); this.bank += ((laneX(sim.lane) - sim.x) * (sim.cls === 'vanguard' ? -0.3 : -0.16) * Math.cos(this.face) - this.bank) * Math.min(1, dt * 18); h.root.rotation.z = this.bank; h.root.rotation.y = this.face + ease(unit((now - this.hitAt) / 0.45)) * Math.PI * 2; // spins out of whatever he just lost
     this.blast.play(x, y + fell, now); { const t = this.blast.far(now) * 1.15; if (t > 0 && t < 1 && y > 0 && !sim.slamming) { const a = -ease(t) * Math.PI * 2; h.body.rotation.x += a; h.body.position.y += 1.2 - 1.2 * Math.cos(a); h.body.position.z -= 1.2 * Math.sin(a); } } // a somersault, round his middle
@@ -893,7 +902,7 @@ export class View {
   /** t: seconds since Run was pressed. It ends exactly where play() takes over. */
   opening(sim: Sim, t: number, now: number, dt: number) {
     const f = this.film!, h = this.hero, b = this.beast(this.hunter), dark = t < LIGHTS;
-    if (!dark && !f.lit) { f.lit = true; this.reset(); this.cam.fov = 42; h.plate.visible = sim.plate; }
+    if (!dark && !f.lit) { f.lit = true; this.reset(); this.cam.fov = 42; h.plate.visible = true; }
     const ox = dark ? f.x : 0, oy = dark ? f.y : 0, oz = dark ? f.z : 0, go = pacing(t), turn = smooth((t - TURN) / 0.42), come = smooth(t / LIGHTS);
     if (dark) { // still in the armoury
       this.construct(); this.clear(); this.debris(0, now); CLASSES.forEach((kind, i) => { const o = this.made(kind); if (o !== h) this.stand(o, now + i); }); this.aura.scale.setScalar(4 * (1 - come));

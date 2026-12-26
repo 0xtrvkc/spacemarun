@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { STEPS, Tutorial, type Skill } from '../src/tutorial.ts';
-import { RULES, CHARGE, CLASSES, SHIELD_EVERY, holeFrom, Sim, Act, SHOTS, type Class, invasionAt, replay, POWERS, SHAPE, type Power } from '../src/sim.ts';
+import { laneNow, BOOM_EVERY, RULES, CHARGE, CLASSES, SHIELD_EVERY, holeFrom, Sim, Act, SHOTS, type Class, invasionAt, replay, POWERS, SHAPE, type Power } from '../src/sim.ts';
 
 // A careful player who can only see the next row and has human-ish reflexes.
 function bot(s: Sim): Act[] {
@@ -189,7 +189,10 @@ for (let z = 0; z < 6000; z++) { const h = holeFrom(z); assert.ok(!invasionAt(h.
     if (rules === 3) assert(s.dead, `${kind} by the old rules`); else assert.deepEqual([s.dead, s.stage, s.combo >= 20, s.charge, log.filter((e) => e === 'rescue').length], [null, 4, true, 0, 1], `${cls} ${kind}`);
   }
   { const s = new Sim(1, 'bulwark'); s.charge = CHARGE; s.obstacles = [thing('forms', 1, 20, 0)]; while (s.dist < 24) { s.pickups = []; s.lootList = []; s.step([]); } assert.equal(s.charge, CHARGE, 'the shield goes first'); }
-  { const s = new Sim(1, 'heavy'); s.charge = CHARGE; s.obstacles = [thing('forms', 1, 20, 0), thing('forms', 1, 300, 1)]; while (s.dist < 305) { s.pickups = []; s.lootList = []; s.obstacles = s.obstacles.filter((o) => o.id >= 4e6); s.step([]); } assert.deepEqual([s.plate, s.stage], [false, 0], 'the second hit counts'); s.charge = CHARGE - 1; assert(!s.charged); s.charge++; assert(s.charged); s.step([Act.Special]); }
+  { const s = new Sim(1, 'heavy'); s.charge = CHARGE; s.obstacles = [thing('forms', 1, 20, 0), thing('forms', 1, 300, 1)]; while (s.dist < 305) { s.pickups = []; s.lootList = []; s.obstacles = s.obstacles.filter((o) => o.id >= 4e6); s.step([]); } assert.deepEqual([s.plate, s.stage], [false, 1], 'the second hit counts'); s.charge = CHARGE - 1; assert(!s.charged); s.charge++; assert(s.charged); s.step([Act.Special]); }
+  // One explosive bullet every 300 m, and it waits until it is used. The Vanguard's special fills as he changes lane, but not faster for wiggling.
+  { const s = new Sim(1, 'heavy'); let n = 0; while (s.dist < 1000) { s.obstacles = []; s.pickups = []; s.lootList = []; s.step(s.boom && s.dist > 700 ? [Act.Fire] : []); n += s.events.filter((e) => e.t === 'loaded').length; } assert.equal(n, 1); assert(!s.boom); }
+  { const go = (rules: number, every: number) => { const s = new Sim(1, 'vanguard', rules); for (let i = 0; i < 300; i++) { s.obstacles = []; s.pickups = []; s.lootList = []; s.step(i % every ? [] : [s.lane ? Act.Left : Act.Right]); } return s.charge; }; assert.deepEqual([go(4, 60), go(RULES, 60), go(RULES, 5)], [0, 5, 7]); }
   // Assault
   { const { s, log } = run('assault', [], 11, { 2: Act.Jump, 14: Act.Jump, 20: Act.Jump }); assert.equal(log.filter((e) => e === 'jump2').length, 1, 'one extra jump'); assert(s.y > 0); const one = run('assault', [], 11, { 2: Act.Jump }); assert.equal(one.s.y, 0); }
   // Two jumps clear whatever stands on the floor, with room for error. One jump never clears a tall thing, and nothing clears what hangs from the roof.
@@ -216,8 +219,10 @@ for (let z = 0; z < 6000; z++) { const h = holeFrom(z); assert.ok(!invasionAt(h.
   // Vanguard and Heavy
   for (const kind of Object.keys(SHAPE) as (keyof typeof SHAPE)[]) {
     const v = run('vanguard', [20, 32].map((z, i) => thing(kind, 1, z, i)), 40, { 2: Act.Special }); assert.equal(v.s.stage, 0, `grapple over ${kind}`);
-    const g = run('heavy', [20, 32, 44].map((z, i) => thing(kind, 1, z, i)), 47, { 2: Act.Special }); assert.equal(g.s.stage, 0, `minigun clears ${kind}`); assert(g.s.plate); assert.equal(g.s.shots, SHOTS);
-    const h = run('heavy', [20, 60].map((z, i) => thing(kind, 1, z, i)), 70, {}, false); assert.deepEqual([h.s.stage, h.log.filter((e) => e === 'plate').length], [1, 1], `plate, then a hit: ${kind}`);
+    const g = run('heavy', [20, 32, 44].map((z, i) => thing(kind, 1, z, i)), 47, { 2: Act.Special }); assert.equal(g.s.stage, 0, `minigun clears ${kind}`); assert.equal(g.s.shots, SHOTS);
+    // The Heavy's explosive bullet takes everything in his lane and nothing next to it, for no water, and the next one is 300 m further on. By the old rules he had a spare plate instead.
+    { const s = new Sim(1, 'heavy'); s.boom = true; s.lootList = []; s.pickups = []; s.obstacles = [20, 32, 44].map((z, i) => thing(kind, 1, z, i)).concat(thing(kind, 0, 32, 9)); const inLane = s.obstacles.map((o) => laneNow(o, o.z) === 1); s.step([Act.Fire]); assert.deepEqual([s.obstacles.map((o) => o.broken), s.shots, s.boom, Math.round(s.boomAt)], [inLane, SHOTS, false, BOOM_EVERY], kind); }
+    for (const rules of [4, RULES]) { const s = new Sim(1, 'heavy', rules); s.lootList = []; s.obstacles = [thing(kind, 1, 20, 0)]; while (s.dist < 24) { s.pickups = []; s.lootList = []; s.step([]); } assert.equal(s.stage, rules > 4 ? 1 : 0, `${kind} by rules ${rules}`); }
   }
   // Sniper: one shot goes far and through every enemy in his lane. Cloaked, he runs through anything.
   { const foes = [20, 40, 60, 80].map((z, i) => thing('boy', 1, z, i)).concat(thing('boy', 0, 50, 9)), one = (cls: Class) => { const s = new Sim(1, cls); s.obstacles = foes.map((o) => ({ ...o })); s.lootList = []; s.pickups = []; s.step([Act.Fire]); return s; };

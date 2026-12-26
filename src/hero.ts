@@ -128,7 +128,7 @@ export function makeHero(kind: Class) {
 
   // ---- back. This is the side you look at for the whole game.
   add(shell, slab(0.5, 0.36, 0.1, 0.04), dark, 0, 1.45, 0.28);
-  // The Heavy sinks into a hood of armour, and wears a spare chest over his chest. The first hit takes it off.
+  // The Heavy sinks into a hood of armour, and wears a second chest over his chest, for the look of it.
   const plate = new T.Group();
   if (big) {
     shell.add(paint(tube([new T.Vector3(-0.27, 1.66, -0.2), new T.Vector3(-0.31, 1.82, -0.04), new T.Vector3(-0.23, 2.02, 0.12), new T.Vector3(0, 2.1, 0.16), new T.Vector3(0.23, 2.02, 0.12), new T.Vector3(0.31, 1.82, -0.04), new T.Vector3(0.27, 1.66, -0.2)], 0.075, false, 30), suit)); add(shell, slab(0.5, 0.42, 0.1, 0.05), suit, 0, 1.86, 0.27);
@@ -332,7 +332,6 @@ export function makeHero(kind: Class) {
   // Copies of each layer, to throw at the camera when it comes off.
   const pile = (...from: [T.Object3D, number, number?][]) => { const g = new T.Group(); for (const [o, y, x = 0] of from) { const c = o.clone(); c.position.y += y; c.position.x += x; c.visible = true; g.add(c); } g.visible = false; return g; };
   const lost = [pile([helmet, 0]), pile([shell, -1.5]), pile([hips, -1.0], [legs[0].children[0], 0, -0.2], [legs[1].children[0], 0, 0.2], [knees[0].children[0], -KNEE, -0.2], [knees[1].children[0], -KNEE, 0.2]), pile([pants, -1.0])];
-  if (big) lost.push(pile([plate, -1.4]));
   wear(0);
   return { torso, gun, rest, turret, spout, rifled: kind === 'tactical' || far, tool: kind === 'assault' || tech, muzzle, hand, plate, ward: ward as { rim: T.Mesh[]; off: T.Mesh } | null, kind, root, body, head, legs, knees, arms, cloth, wear, lost, censor };
 }

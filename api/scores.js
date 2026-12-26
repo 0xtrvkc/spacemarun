@@ -39,6 +39,9 @@ var CLASSES = [
 	"techmarine"
 ];
 var TURRET_EVERY = 10, TURRET_REACH = 60, LONG_RANGE = 90;
+var BOOM_REACH = 60;
+/** Ticks before another change of lane may add to the Vanguard's special, so that wiggling is not the fastest way to fill it. */
+var STEP_REST = 45;
 var OLD_ZIP = 84, OLD_SHIELD = 500, OLD_SCAN = 480;
 /** Ticks: how long a swipe keeps the scan's hands off, and how long nothing hurts once it is over. */
 var HANDS_ON = 40, HANDOVER = 60;
@@ -47,6 +50,9 @@ var KEEPS = .5;
 var ZIP_RATE = 2.3, GUN_REACH = 34, GUN_EVERY = 4;
 /** How fast he changes lane, compared with the rest. */
 var NIMBLE = {
+	vanguard: 2.5,
+	heavy: .6
+}, OLD_NIMBLE = {
 	vanguard: 1.6,
 	heavy: .8
 };
@@ -323,6 +329,9 @@ var Sim = class {
 	bonk = 0;
 	/** Where the sentry gun stands. */ post = 0;
 	plate = false;
+	/** The Heavy's next shot is an explosive one, and where he gets the next. */ boom = false;
+	boomAt = 300;
+	stepAt = -99;
 	slamming = false;
 	shieldAt = 0;
 	/** In the air on his second jump. */ leapt = false;
@@ -333,10 +342,10 @@ var Sim = class {
 	/** Without a class there are no perks and no special: that is the tutorial, until its last lesson. */
 	cls;
 	rules;
-	constructor(seed, cls = null, rules = 4) {
+	constructor(seed, cls = null, rules = 5) {
 		this.rules = rules;
 		this.cls = cls;
-		this.plate = cls === "heavy";
+		this.plate = cls === "heavy" && rules < 5;
 		this.seed = seed >>> 0;
 		this.rand = rng(seed);
 		this.fill();
@@ -445,6 +454,14 @@ var Sim = class {
 			this.leftAt = this.tick;
 			this.lane = to;
 			this.events.push({ t: "lane" });
+			if (this.cls === "vanguard" && this.rules > 4 && this.charge < 24 && !this.busy && this.tick - this.stepAt >= STEP_REST) {
+				this.stepAt = this.tick;
+				this.fuel();
+				this.events.push({
+					t: "step",
+					charge: this.charge
+				});
+			}
 		} else if (a === Act.Fire) this.fire();
 		else if (a === Act.Special) this.special();
 		else if (a === Act.Jump && this.airJumps > 0 && !this.slamming && !this.aloft && this.y > 0 && !(this.y < .5 && this.vy < 0) && !this.falling) {
@@ -669,6 +686,10 @@ var Sim = class {
 	*/
 	fire() {
 		if (this.squirtRest > 0 || this.gun > 0) return;
+		if (this.boom) {
+			this.blow();
+			return;
+		}
 		if (this.shots <= 0) {
 			this.events.push({ t: "dry" });
 			return;
@@ -677,6 +698,38 @@ var Sim = class {
 		this.squirtRest = SQUIRT_REST;
 		this.shot(this.lane);
 		if (this.cls === "techmarine") this.shot(this.lane < 2 ? this.lane + 1 : this.lane - 1, true);
+	}
+	/** The explosive bullet: nothing in his lane is left standing. It costs no water. */
+	blow() {
+		this.boom = false;
+		this.boomAt = this.dist + 300;
+		this.squirtRest = SQUIRT_REST;
+		let n = 0;
+		for (const o of this.obstacles) {
+			const away = o.z - this.dist, there = away + lead(o.kind, away);
+			if (o.done || o.broken || away < 0 || there > BOOM_REACH || laneNow(o, away) !== this.lane) continue;
+			n++;
+			if (SHAPE[o.kind].foe) this.kill(o, "squirt");
+			else {
+				o.hit = o.done = o.broken = true;
+				this.earn(10);
+				this.events.push({
+					t: "crash",
+					kind: o.kind,
+					lane: o.lane,
+					z: this.dist + there
+				});
+			}
+		}
+		this.events.push({
+			t: "boom",
+			lane: this.lane,
+			n
+		});
+	}
+	/** One step closer to the special. */
+	fuel() {
+		if (this.cls && this.charge < 24 && !this.busy && ++this.charge === 24) this.events.push({ t: "charged" });
 	}
 	shot(lane, shoulder) {
 		const through = this.cls === "sniper";
@@ -717,6 +770,10 @@ var Sim = class {
 	patrol() {
 		this.hose();
 		this.sentry();
+		if (this.cls === "heavy" && this.rules > 4 && !this.boom && this.dist >= this.boomAt) {
+			this.boom = true;
+			this.events.push({ t: "loaded" });
+		}
 		if (this.squirtRest > 0) this.squirtRest--;
 		if (this.shots < 6 && ++this.refill >= REFILL) {
 			this.refill = 0;
@@ -805,7 +862,7 @@ var Sim = class {
 			}
 			this.events.push({ t: "done" });
 		}
-		const tx = laneX(this.lane), dx = tx - this.x, side = LANE_STEP * (this.cls && NIMBLE[this.cls] || 1);
+		const tx = laneX(this.lane), dx = tx - this.x, side = LANE_STEP * (this.cls && (this.rules < 5 ? OLD_NIMBLE : NIMBLE)[this.cls] || 1);
 		this.x = Math.abs(dx) <= side ? tx : this.x + (dx > 0 ? side : -side);
 		const was = this.dist;
 		this.dist += this.speed / 60;
@@ -929,7 +986,7 @@ var Sim = class {
 				what: c.what,
 				points
 			});
-			if (this.cls && this.charge < 24 && !this.busy && ++this.charge === 24) this.events.push({ t: "charged" });
+			this.fuel();
 		}
 		for (const p of this.pickups) if (!p.taken && Math.abs(p.z - this.dist) < .8 && Math.abs(this.x - laneX(p.lane)) < 1.1 && (this.y < 2 || this.aloft)) {
 			p.taken = true;
@@ -1112,7 +1169,7 @@ var Sim = class {
 	}
 };
 /** Plays a recorded run again. This is what a server would do to check a score. */
-function replay(seed, log, ticks, cls = null, rules = 4) {
+function replay(seed, log, ticks, cls = null, rules = 5) {
 	const s = new Sim(seed, cls, rules);
 	let i = 0;
 	while (s.tick < ticks && !s.dead) {
@@ -1236,7 +1293,7 @@ function check(b) {
 			act
 		});
 	}
-	const s = replay(b.seed, log, b.ticks, cls, b.rules === void 0 ? 1 : whole(b.rules, 4) && b.rules > 0 ? b.rules : fail400());
+	const s = replay(b.seed, log, b.ticks, cls, b.rules === void 0 ? 1 : whole(b.rules, 5) && b.rules > 0 ? b.rules : fail400());
 	if (!s.dead) throw new No(400, "that run never ended");
 	return {
 		cls,

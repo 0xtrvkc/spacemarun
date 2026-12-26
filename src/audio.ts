@@ -82,6 +82,7 @@ export const sfx = {
   plate: () => { tone('sawtooth', 170, 45, 0.3, 0.35); for (let i = 0; i < 3; i++) tone('square', 700 - i * 140, 420 - i * 60, 0.08, 0.09, 0.1 + i * 0.09); },
   charged: () => { for (let i = 0; i < 4; i++) tone('square', 440 * 1.5 ** (i / 2), 450 * 1.5 ** (i / 2), 0.14, 0.12, i * 0.07); },
   special: (cls: string) => { if (cls === 'assault') { hiss(900, 0.5, 0.6); tone('sawtooth', 80, 420, 0.4, 0.3); } else if (cls === 'bulwark') { tone('sawtooth', 110, 220, 0.5, 0.4); hiss(400, 0.4, 0.5); } else if (cls === 'vanguard') { hiss(3000, 0.3, 0.4); tone('sine', 300, 1500, 0.5, 0.25); } else if (cls === 'heavy') tone('sawtooth', 60, 260, 0.6, 0.35); else if (cls === 'sniper') { hiss(2400, 0.7, 0.35); tone('sine', 900, 180, 0.6, 0.25); } else if (cls === 'techmarine') { tone('sine', 1800, 300, 0.45, 0.2); tone('sine', 110, 26, 0.5, 0.9, 0.5); hiss(300, 0.35, 0.7, 0.5, 'lowpass'); } else for (let i = 0; i < 3; i++) tone('sine', 1400, 1900, 0.16, 0.22, i * 0.14); },
+  boom: () => { tone('sine', 150, 22, 0.9, 1); hiss(420, 0.9, 1, 0, 'lowpass'); for (let i = 0; i < 6; i++) hiss(700 + (i % 3) * 300, 0.18, 0.5, 0.05 + i * 0.06, 'lowpass'); },
   ghost: () => { tone('sine', 300, 760, 0.22, 0.14); hiss(1800, 0.16, 0.12); },
   jump2: () => { hiss(1100, 0.25, 0.4); tone('square', 340, 860, 0.18, 0.1); },
   slam: () => { tone('sine', 120, 24, 0.6, 1); hiss(240, 0.5, 0.9, 0, 'lowpass'); tone('square', 1500, 500, 0.16, 0.2, 0.03); tone('square', 600, 1700, 0.14, 0.14, 0.2); }, // boom, then squeak

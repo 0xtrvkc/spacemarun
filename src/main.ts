@@ -69,8 +69,8 @@ const CLASS: Record<Class, { name: string; tag: string; perk: string; move: stri
   tactical: { name: 'Tactical', tag: 'Fast combo', perk: 'Combo grows faster. A hit only takes half.', move: 'Scan: he dodges by himself for 6 seconds. You just shoot.', verb: 'Scan', shout: 'HANDS OFF! JUST SHOOT!' },
   assault: { name: 'Assault', tag: 'Double jump', perk: 'Jumps twice, right over tall things.', move: 'Bonk: five hammer slams that clear every lane.', verb: 'Bonk', shout: 'HAMMER TIME!' },
   bulwark: { name: 'Bulwark', tag: 'Free shield', perk: 'Shield blocks a hit every 1,500 m.', move: 'Charge: smashes straight through.', verb: 'Charge', shout: 'EXCUSE ME! PARDON! COMING THROUGH!' },
-  vanguard: { name: 'Vanguard', tag: 'Quick feet', perk: 'Changes lane faster.', move: 'Grapple: flies over everything, grabs all the loot, lands with a kick.', verb: 'Grapple', shout: 'WHERE IS THAT ROPE GOING?!' },
-  heavy: { name: 'Heavy', tag: 'Extra armour', perk: 'Extra armour, but slower side to side.', move: 'Minigun: washes his whole lane away.', verb: 'Minigun', shout: 'BATH TIME!' },
+  vanguard: { name: 'Vanguard', tag: 'Quick feet', perk: 'Changes lane in a flash, and each change charges his grapple.', move: 'Grapple: flies over everything, grabs all the loot, lands with a kick.', verb: 'Grapple', shout: 'WHERE IS THAT ROPE GOING?!' },
+  heavy: { name: 'Heavy', tag: 'Big boom', perk: 'Every 300 m, one shot blows up his whole lane. Slow side to side.', move: 'Minigun: washes his whole lane away.', verb: 'Minigun', shout: 'BATH TIME!' },
   sniper: { name: 'Sniper', tag: 'Long shot', perk: 'Shoots very far, through every enemy.', move: 'Cloak: runs right through everything.', verb: 'Cloak', shout: 'WHERE DID HE GO?!' },
   techmarine: { name: 'Techmarine', tag: 'Two guns', perk: 'Shoots two lanes at once: his, and the next one on the right.', move: 'Sentry gun: lands far ahead and shoots everything down.', verb: 'Sentry gun', shout: 'SPECIAL DELIVERY! ONE GUN!' },
 };
@@ -136,7 +136,7 @@ function special() {
   }
   el.style.setProperty('--k', (on || at / CHARGE).toFixed(3)); document.body.classList.toggle('scan', mode === 'run' && sim.scan > 0);
   { const a = $('auto'), steers = mode === 'run' && sim.steering, soon = sim.scan <= HANDOFF; a.hidden = !steers; if (steers) { a.style.setProperty('--k', (sim.scan / SCAN).toFixed(3)); if (a.classList.contains('soon') !== soon || !a.textContent) { a.classList.toggle('soon', soon); a.textContent = soon ? 'Get ready to steer!' : 'Autopilot'; } } }
-  const s = $('armour'); s.dataset.plate = String(sim.plate); s.dataset.shield = sim.cls === 'bulwark' ? (sim.shielded ? 'up' : 'down') : ''; 
+  const s = $('armour'); s.dataset.shield = sim.cls === 'bulwark' ? (sim.shielded ? 'up' : 'down') : ''; 
   s.style.setProperty('--k', (1 - Math.max(0, sim.shieldAt - sim.dist) / sim.shieldEvery).toFixed(2));
 }
 function timers() { for (const k in chips) { const left = sim.power[k as Power], c = chips[k as Power]; c.hidden = left <= 0; if (left > 0) c.style.setProperty('--k', (left / POWERS[k as Power]).toFixed(3)); } document.body.classList.toggle('slow', mode === 'run' && sim.power.watch > 0); }
@@ -148,7 +148,7 @@ function combo() {
 }
 const layers = () => { const left = LAYERS - sim.stage, a = $('armour'); a.dataset.left = String(left); a.setAttribute('aria-label', `${left} of ${LAYERS} layers left`); ($('health').firstElementChild as HTMLElement).style.width = left ? '100%' : '38%'; }; // three plates, then the bar itself
 let tank = -1, tauntAt = 0;
-const ammo = () => { if (sim.shots === tank) return; tank = sim.shots; const a = $('ammo'); a.setAttribute('aria-label', `${tank} of ${SHOTS} squirts left`); [...a.children].forEach((c, i) => c.classList.toggle('used', i >= tank)); };
+const ammo = () => { $('ammo').classList.toggle('boom', sim.boom); if (sim.shots === tank) return; tank = sim.shots; const a = $('ammo'); a.setAttribute('aria-label', `${tank} of ${SHOTS} squirts left`); [...a.children].forEach((c, i) => c.classList.toggle('used', i >= tank)); };
 $('ammo').append(...Array.from({ length: SHOTS }, () => document.createElement('i')));
 const show = () => { document.body.dataset.mode = paused ? 'paused' : mode; };
 /** Subtitles: who is talking, then what they say, in ordinary letters. The Commander needs no introduction in the script, only on the screen. */
@@ -177,8 +177,8 @@ const TRY: Record<Class, { move: string; key: string; why: [touch: string, keys:
   tactical: { move: 'side', key: '← →', why: ['Your combo grows faster, and a hit only takes half. Swipe to some loot!', 'Your combo grows faster, and a hit only takes half. Grab some loot!'] },
   assault: { move: 'up', key: '↑ ↑', why: ['Swipe up twice to jump over tall things, even vending machines!', 'Press up twice to jump over tall things, even vending machines!'] },
   bulwark: { move: '', key: '', why: ['One hit is free. Go on, bump into something!', 'One hit is free. Go on, bump into something!'] },
-  vanguard: { move: 'side', key: '← →', why: ['You change lane faster. Swipe left and right!', 'You change lane faster. Press left and right!'] },
-  heavy: { move: '', key: '', why: ['Your spare chest plate takes the first hit.', 'Your spare chest plate takes the first hit.'] },
+  vanguard: { move: 'side', key: '← →', why: ['You change lane in a flash, and it charges your grapple. Swipe left and right!', 'You change lane in a flash, and it charges your grapple. Press left and right!'] },
+  heavy: { move: '', key: 'Space', why: ['Every 300 m you get an explosive bullet. Tap, and it blows up everything in your lane!', 'Every 300 m you get an explosive bullet. Press Space, and it blows up everything in your lane!'] },
   sniper: { move: '', key: 'Space', why: ['Tap to shoot. Your shot goes very far, and through every enemy in the lane!', 'Press Space to shoot. Your shot goes very far, and through every enemy in the lane!'] },
   techmarine: { move: '', key: 'Space', why: ['Tap to shoot two lanes at once: yours, and the one on your right!', 'Press Space to shoot two lanes at once: yours, and the one on your right!'] },
 };
@@ -301,7 +301,9 @@ function tick() {
     else if (e.t === 'crater') { if (!lesson) placard(legAt(sim.dist) + 1, true); snd.sfx.thud(); view.bump(0.9); view.burst('forms', sim.lane, sim.dist + 1, clock, [0x6b5138, 0x4a3828, 0x8a6b48]); navigator.vibrate?.(50); }
     else if (e.t === 'charged') { snd.sfx.charged(); if (!lesson) pop(`${CLASS[cls].verb} ready!`); if (!lesson && clock > quietUntil - 0.6) radio(`${touch ? 'DOUBLE TAP ANYWHERE' : 'PRESS E'} TO ${CLASS[cls].verb.toUpperCase()}!`, 1.6); }
     else if (e.t === 'special') { snd.sfx.special(e.cls); radio(CLASS[e.cls].shout, 1.8); if (e.cls === 'tactical') { view.ring('scan', clock); pop('AUTOPILOT ON!'); } else if (e.cls === 'assault') view.boost(clock); view.bump(0.3); navigator.vibrate?.(40); }
-    else if (e.t === 'plate') { ouch(); snd.sfx.plate(); view.unplate(sim.x, sim.y, clock); tried('heavy'); view.bump(0.8); pop('SPARE CHEST OFF!'); radio('THAT IS WHY WE PACK TWO!', 2); navigator.vibrate?.(60); }
+    else if (e.t === 'loaded') { snd.sfx.charged(); pop('EXPLOSIVE BULLET READY!'); navigator.vibrate?.(30); }
+    else if (e.t === 'boom') { snd.sfx.boom(); view.boom(e.lane, clock); view.bump(1.1); tried('heavy'); pop(e.n ? `KABOOM! ${e.n} GONE!` : 'KABOOM! MISSED!'); navigator.vibrate?.([80, 30, 60]); }
+    else if (e.t === 'step') { /* the diamond shows it */ }
     else if (e.t === 'jump2') { snd.sfx.jump2(); view.leap(clock); view.bump(0.25); pop('DOUBLE JUMP!'); tried('assault'); }
     else if (e.t === 'slam') { snd.sfx.slam(); view.ring('slam', clock); view.bump(e.n === 5 ? 1 : 0.55); view.burst('forms', sim.lane, sim.dist, clock, [0x46616b, 0x3d5660, 0xff8a00]); pop(e.n === 5 ? 'MEGA BONK!' : `BONK ${e.n}!`); navigator.vibrate?.(70); }
     else if (e.t === 'done' && sim.cls === 'tactical') { snd.sfx.power(); pop('YOUR TURN!'); if (!lesson) radio('YOUR TURN! STEER!', 1.4); navigator.vibrate?.([30, 40, 30]); }
@@ -313,7 +315,7 @@ function tick() {
     else if (e.t === 'strip') { ouch(); snd.sfx.strip(e.stage); view.strip(e.stage, sim.x, sim.y, clock); view.bump(0.9); layers(); pop(e.lost >= 5 ? `${LOST[e.stage - 1]} COMBO LOST!` : LOST[e.stage - 1]); radio(e.stage === 4 && Math.random() < 0.6 ? HUNT[hunter].doom : pick(OOPS[e.stage - 1]), 2); snd.say('oi', 0.15); navigator.vibrate?.(60); }
     else if (e.t === 'death') { onDeath(e.how); return; }
     else if (e.t === 'ready') { snd.sfx.ready(); }
-    else { if (e.t === 'lane' && sim.cls === 'vanguard') { view.dash(clock, sim.x); if (trial && ++trial.steps >= 2) tried('vanguard'); } snd.sfx[e.t](); }
+    else { if (e.t === 'lane' && sim.cls === 'vanguard') { view.dash(clock, sim.x); if (trial && ++trial.steps >= 2) tried('vanguard'); } if (e.t !== 'plate') snd.sfx[e.t](); }
   }
   if (!lesson && !sim.steering && clock > quietUntil) { const o = sim.obstacles.find((q) => !met.has(q.kind) && q.z > sim.dist + 8 && q.z < sim.dist + sim.speed * 1.9); if (o) { met.add(o.kind); radio(sim.cls === 'assault' ? LOOK[o.kind].replace(/GO AROUND!|MOVE!/, 'DOUBLE JUMP!') : LOOK[o.kind], 1.7); } }
   if (!lesson && sim.danger > 0.45 && clock > closeAt && clock > quietUntil) { radio(pick(HUNT[hunter].taunts), 2.2, 'hunter'); closeAt = clock + 9; }

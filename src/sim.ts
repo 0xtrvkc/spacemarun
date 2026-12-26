@@ -32,7 +32,7 @@ export type Act = (typeof Act)[keyof typeof Act];
  * assault: jumps again in mid-air. Special: five hops with the hammer, one a second. Each breaks everything he would reach before the next.
  * bulwark: the shield eats one hit every so often. Special: charges through whatever is in his lane.
  * vanguard: changes lane faster. Special: a grapple hauls him over everything, well away from Gulp. Loot from every lane comes along, and he lands boots first: a kick that clears all lanes ahead.
- * heavy: an extra plate takes the first hit, but he changes lane slower. Special: a water minigun that clears his lane from afar.
+ * heavy: an explosive bullet every 300 m destroys his whole lane, but he changes lane slower. Special: a water minigun that clears his lane from afar.
  * sniper: his shots reach very far and go through every enemy in the lane. Special: a cloak. Nothing can touch him, and what he walks through pays.
  * techmarine: a gun on his shoulder shoots the lane next to his at the same time. Special: a sentry gun lands far ahead and shoots everything down.
  */
@@ -50,7 +50,11 @@ const TURRET_EVERY = 10, TURRET_REACH = 60, LONG_RANGE = 90;
  * 1 (or none): before the grapple grew. 2: before the scan steered, a hit left the Tactical some combo, and the shield took longer.
  * 3: before a special that was ready went off by itself to save him from a hit.
  */
-export const RULES = 4;
+export const RULES = 5;
+/** Metres between the Heavy's explosive bullets, and how far one of them reaches. */
+export const BOOM_EVERY = 300; const BOOM_REACH = 60;
+/** Ticks before another change of lane may add to the Vanguard's special, so that wiggling is not the fastest way to fill it. */
+const STEP_REST = 45;
 const OLD_ZIP = 84, OLD_SHIELD = 500, OLD_SCAN = 480;
 /** Ticks: how long a swipe keeps the scan's hands off, and how long nothing hurts once it is over. */
 const HANDS_ON = 40, HANDOVER = 60;
@@ -58,7 +62,7 @@ const HANDS_ON = 40, HANDOVER = 60;
 const KEEPS = 0.5;
 const ZIP_RATE = 2.3, GUN_REACH = 34, GUN_EVERY = 4;
 /** How fast he changes lane, compared with the rest. */
-const NIMBLE: Partial<Record<Class, number>> = { vanguard: 1.6, heavy: 0.8 };
+const NIMBLE: Partial<Record<Class, number>> = { vanguard: 2.5, heavy: 0.6 }, OLD_NIMBLE: typeof NIMBLE = { vanguard: 1.6, heavy: 0.8 };
 /** Metres: how far he runs before the shield is ready again. */
 export const SHIELD_EVERY = 1500;
 /** Ticks between two bonks, and how many seconds of running each one clears. */
@@ -73,6 +77,9 @@ const POWER_KINDS = Object.keys(POWERS) as Power[];
 export type Ev =
   | { t: 'power' | 'fade'; what: Power }
   | { t: 'saved' | 'dry' | 'fall' | 'crater' }
+  | { t: 'boom'; lane: number; n: number }
+  | { t: 'step'; charge: number }
+  | { t: 'loaded' }
   | { t: 'charged' | 'plate' | 'jump2' | 'block' | 'ready' | 'done' }
   | { t: 'slam'; n: number }
   | { t: 'kick'; n: number }
@@ -207,14 +214,14 @@ export class Sim {
   private leftLane = -1; private leftAt = -999; private slideAt = -999;
 
   /** What the class adds. charge: things picked up towards the special. bonk, scan, ram, zip, gun: ticks left of each special. plate: the Heavy's spare armour is still on. slamming: on his way up or down. shieldAt: where the shield is ready again. */
-  charge = 0; scan = 0; ram = 0; zip = 0; gun = 0; cloak = 0; turret = 0; bonk = 0; /** Where the sentry gun stands. */ post = 0; plate = false; slamming = false; shieldAt = 0; /** In the air on his second jump. */ leapt = false; private airJumps = 0;
+  charge = 0; scan = 0; ram = 0; zip = 0; gun = 0; cloak = 0; turret = 0; bonk = 0; /** Where the sentry gun stands. */ post = 0; plate = false; /** The Heavy's next shot is an explosive one, and where he gets the next. */ boom = false; boomAt = BOOM_EVERY; private stepAt = -99; slamming = false; shieldAt = 0; /** In the air on his second jump. */ leapt = false; private airJumps = 0;
   /** The safe path while a scan is on, and which step of it comes next. */
   way: Step[] = []; wayAt = 0;
 
   /** Without a class there are no perks and no special: that is the tutorial, until its last lesson. */
   cls: Class | null;
   private rules: number;
-  constructor(seed: number, cls: Class | null = null, rules = RULES) { this.rules = rules; this.cls = cls; this.plate = cls === 'heavy'; this.seed = seed >>> 0; this.rand = rng(seed); this.fill(); }
+  constructor(seed: number, cls: Class | null = null, rules = RULES) { this.rules = rules; this.cls = cls; this.plate = cls === 'heavy' && rules < 5; this.seed = seed >>> 0; this.rand = rng(seed); this.fill(); }
 
   /** No holes in the floor. */
   flat = false;
@@ -271,6 +278,7 @@ export class Sim {
       if (to < 0 || to > 2) return;
       this.leftLane = this.lane; this.leftAt = this.tick; this.lane = to;
       this.events.push({ t: 'lane' });
+      if (this.cls === 'vanguard' && this.rules > 4 && this.charge < CHARGE && !this.busy && this.tick - this.stepAt >= STEP_REST) { this.stepAt = this.tick; this.fuel(); this.events.push({ t: 'step', charge: this.charge }); }
     } else if (a === Act.Fire) this.fire();
     else if (a === Act.Special) this.special();
     else if (a === Act.Jump && this.airJumps > 0 && !this.slamming && !this.aloft && this.y > 0 && !(this.y < 0.5 && this.vy < 0) && !this.falling) { this.airJumps--; this.vy = JUMP_V; this.leapt = true; this.wantSlide = 0; this.events.push({ t: 'jump2' }); }
@@ -371,10 +379,22 @@ export class Sim {
    */
   private fire() {
     if (this.squirtRest > 0 || this.gun > 0) return;
+    if (this.boom) { this.blow(); return; }
     if (this.shots <= 0) { this.events.push({ t: 'dry' }); return; }
     this.shots--; this.squirtRest = SQUIRT_REST; this.shot(this.lane);
     if (this.cls === 'techmarine') this.shot(this.lane < 2 ? this.lane + 1 : this.lane - 1, true);
   }
+  /** The explosive bullet: nothing in his lane is left standing. It costs no water. */
+  private blow() {
+    this.boom = false; this.boomAt = this.dist + BOOM_EVERY; this.squirtRest = SQUIRT_REST; let n = 0;
+    for (const o of this.obstacles) {
+      const away = o.z - this.dist, there = away + lead(o.kind, away); if (o.done || o.broken || away < 0 || there > BOOM_REACH || laneNow(o, away) !== this.lane) continue; n++;
+      if (SHAPE[o.kind].foe) this.kill(o, 'squirt'); else { o.hit = o.done = o.broken = true; this.earn(10); this.events.push({ t: 'crash', kind: o.kind, lane: o.lane, z: this.dist + there }); }
+    }
+    this.events.push({ t: 'boom', lane: this.lane, n });
+  }
+  /** One step closer to the special. */
+  private fuel() { if (this.cls && this.charge < CHARGE && !this.busy && ++this.charge === CHARGE) this.events.push({ t: 'charged' }); }
   private shot(lane: number, shoulder?: true) {
     const through = this.cls === 'sniper'; let reach = through ? LONG_RANGE : RANGE; const hit: Obstacle[] = [];
     for (const o of this.obstacles) {
@@ -390,7 +410,7 @@ export class Sim {
     this.events.push({ t: 'kill', kind: o.kind, lane: laneNow(o, away), z: o.z + lead(o.kind, away), by, points });
   }
   private patrol() {
-    this.hose(); this.sentry(); if (this.squirtRest > 0) this.squirtRest--;
+    this.hose(); this.sentry(); if (this.cls === 'heavy' && this.rules > 4 && !this.boom && this.dist >= this.boomAt) { this.boom = true; this.events.push({ t: 'loaded' }); } if (this.squirtRest > 0) this.squirtRest--;
     if (this.shots < SHOTS && ++this.refill >= REFILL) { this.refill = 0; this.shots++; }
     const now = (invasionAt(this.dist) ?? invasionAt(this.dist + WARNING))?.faction ?? null; if (now === this.invasion) return;
     if (this.invasion) this.events.push({ t: 'repelled', faction: this.invasion, points: this.earn(100) });
@@ -422,7 +442,7 @@ export class Sim {
       this.events.push({ t: 'fade', what: k });
     }
     for (const k of ['scan', 'ram', 'zip', 'gun', 'cloak', 'turret'] as const) if (this[k] > 0 && --this[k] === 0) { if (k === 'scan' && this.rules > 2) this.safeTicks = Math.max(this.safeTicks, HANDOVER); if (k === 'ram' || k === 'zip' || k === 'cloak') this.safeTicks = Math.max(this.safeTicks, k === 'zip' ? 60 : 45); if (k === 'zip' && this.rules > 1 && !this.power.toaster) { this.slamming = true; this.vy = SLAM_V; } this.events.push({ t: 'done' }); }
-    const tx = laneX(this.lane), dx = tx - this.x, side = LANE_STEP * ((this.cls && NIMBLE[this.cls]) || 1);
+    const tx = laneX(this.lane), dx = tx - this.x, side = LANE_STEP * ((this.cls && (this.rules < 5 ? OLD_NIMBLE : NIMBLE)[this.cls]) || 1);
     this.x = Math.abs(dx) <= side ? tx : this.x + (dx > 0 ? side : -side);
     const was = this.dist; this.dist += this.speed / HZ; if (this.cls === 'bulwark' && was < this.shieldAt && this.shielded) this.events.push({ t: 'ready' });
     if (hole) { if (was <= hole.lip && this.dist > hole.lip) this.events.push({ t: 'fall' }); if (was < hole.land && this.dist >= hole.land) this.events.push({ t: 'crater' }); }
@@ -460,7 +480,7 @@ export class Sim {
       if (c.taken || Math.abs(c.z - this.dist) > (pulled ? 1.2 : 0.7) || (!pulled && Math.abs(this.x - laneX(c.lane)) > 0.9) || (c.high ? this.y < 1.5 : this.y > 1.5 && !pulled && !this.slamming && !this.aloft)) continue;
       c.taken = true; const points = this.earn(WORTH[c.what]); this.loot += points; this.gap = Math.min(this.leash, this.gap + 0.2);
       this.events.push({ t: 'loot', what: c.what, points });
-      if (this.cls && this.charge < CHARGE && !this.busy && ++this.charge === CHARGE) this.events.push({ t: 'charged' });
+      this.fuel();
     }
     for (const p of this.pickups) if (!p.taken && Math.abs(p.z - this.dist) < 0.8 && Math.abs(this.x - laneX(p.lane)) < 1.1 && (this.y < 2 || this.aloft)) { p.taken = true; this.activate(p.what); }
   }
