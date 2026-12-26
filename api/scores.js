@@ -34,8 +34,11 @@ var CLASSES = [
 	"assault",
 	"bulwark",
 	"vanguard",
-	"heavy"
+	"heavy",
+	"sniper",
+	"techmarine"
 ];
+var TURRET_EVERY = 10, TURRET_REACH = 60, LONG_RANGE = 90;
 var OLD_ZIP = 84, OLD_SHIELD = 500, OLD_SCAN = 480;
 /** Ticks: how long a swipe keeps the scan's hands off, and how long nothing hurts once it is over. */
 var HANDS_ON = 40, HANDOVER = 60;
@@ -315,7 +318,10 @@ var Sim = class {
 	ram = 0;
 	zip = 0;
 	gun = 0;
+	cloak = 0;
+	turret = 0;
 	bonk = 0;
+	/** Where the sentry gun stands. */ post = 0;
 	plate = false;
 	slamming = false;
 	shieldAt = 0;
@@ -348,10 +354,8 @@ var Sim = class {
 	}
 	/** The special is ready to use. */
 	get charged() {
-		return !!this.cls && this.charge >= this.need;
+		return !!this.cls && this.charge >= 24;
 	}
-	/** Things to pick up this time before the special is ready. */
-	need = 24;
 	/** The Bulwark's shield will take the next hit. */
 	get shielded() {
 		return this.cls === "bulwark" && this.dist >= this.shieldAt;
@@ -382,7 +386,7 @@ var Sim = class {
 	}
 	/** A special is running. */
 	get busy() {
-		return this.slamming || this.bonk > 0 || this.scan > 0 || this.ram > 0 || this.zip > 0 || this.gun > 0;
+		return this.slamming || this.bonk > 0 || this.scan > 0 || this.ram > 0 || this.zip > 0 || this.gun > 0 || this.cloak > 0 || this.turret > 0;
 	}
 	get falling() {
 		const h = this.flat ? null : holeFrom(this.dist);
@@ -465,14 +469,17 @@ var Sim = class {
 		if (!this.charged || this.busy) return;
 		if ((this.cls === "assault" || this.cls === "vanguard") && (this.power.toaster > 0 || this.falling)) return;
 		this.charge = 0;
-		this.need = 24;
 		this.events.push({
 			t: "special",
 			cls: this.cls
 		});
 		if (this.cls === "bulwark") this.ram = 165;
 		else if (this.cls === "heavy") this.gun = 240;
-		else if (this.cls === "vanguard") {
+		else if (this.cls === "sniper") this.cloak = 330;
+		else if (this.cls === "techmarine") {
+			this.turret = 240;
+			this.post = this.dist + this.speed * 3;
+		} else if (this.cls === "vanguard") {
 			this.zip = this.rules < 2 ? OLD_ZIP : 120;
 			this.gap = this.leash;
 		} else if (this.cls === "assault") this.bonk = 300;
@@ -587,6 +594,32 @@ var Sim = class {
 			auto: true
 		});
 	}
+	/** The Techmarine's sentry gun. It lands far ahead of him and shoots whatever is nearest to him, in any lane, until he runs past it. */
+	sentry() {
+		if (this.turret <= 0 || this.turret > 210 || this.turret % TURRET_EVERY) return;
+		for (const o of this.obstacles) {
+			const away = o.z - this.dist, there = away + lead(o.kind, away);
+			if (o.done || o.broken || away < 0 || there > TURRET_REACH) continue;
+			const lane = laneNow(o, away), z = this.dist + there;
+			if (SHAPE[o.kind].foe) this.kill(o, "squirt");
+			else {
+				o.hit = o.done = o.broken = true;
+				this.earn(15);
+				this.events.push({
+					t: "crash",
+					kind: o.kind,
+					lane: o.lane,
+					z
+				});
+			}
+			this.events.push({
+				t: "sentry",
+				lane,
+				z
+			});
+			return;
+		}
+	}
 	/** Hammer time: up he goes, once a second. It waits while there is no floor to hit. */
 	hammer() {
 		if (this.bonk <= 0 || this.aloft || this.falling) return;
@@ -630,6 +663,10 @@ var Sim = class {
 		});
 	}
 	/** Hits the first thing in his lane. If it is alive, it goes. If it isn't, it gets wet. */
+	/**
+	* One shot. It stops at the first foe, unless a Sniper fired it: his goes through all of them.
+	* A Techmarine has a second gun on his shoulder for the lane on his right, or on his left when there is no lane on his right.
+	*/
 	fire() {
 		if (this.squirtRest > 0 || this.gun > 0) return;
 		if (this.shots <= 0) {
@@ -638,26 +675,29 @@ var Sim = class {
 		}
 		this.shots--;
 		this.squirtRest = SQUIRT_REST;
-		let reach = RANGE;
+		this.shot(this.lane);
+		if (this.cls === "techmarine") this.shot(this.lane < 2 ? this.lane + 1 : this.lane - 1, true);
+	}
+	shot(lane, shoulder) {
+		const through = this.cls === "sniper";
+		let reach = through ? LONG_RANGE : RANGE;
+		const hit = [];
 		for (const o of this.obstacles) {
 			const away = o.z - this.dist, there = away + lead(o.kind, away);
-			if (o.done || o.broken || away < 0 || there > reach || laneNow(o, away) !== this.lane) continue;
-			reach = there;
-			if (SHAPE[o.kind].foe) {
-				this.events.push({
-					t: "squirt",
-					lane: this.lane,
-					reach
-				});
-				this.kill(o, "squirt");
-				return;
+			if (o.done || o.broken || away < 0 || there > reach || !SHAPE[o.kind].foe || laneNow(o, away) !== lane) continue;
+			hit.push(o);
+			if (!through) {
+				reach = there;
+				break;
 			}
 		}
 		this.events.push({
 			t: "squirt",
-			lane: this.lane,
-			reach
+			lane,
+			reach,
+			shoulder
 		});
+		for (const o of hit) this.kill(o, "squirt");
 	}
 	kill(o, by) {
 		const away = o.z - this.dist;
@@ -676,6 +716,7 @@ var Sim = class {
 	}
 	patrol() {
 		this.hose();
+		this.sentry();
 		if (this.squirtRest > 0) this.squirtRest--;
 		if (this.shots < 6 && ++this.refill >= REFILL) {
 			this.refill = 0;
@@ -752,10 +793,12 @@ var Sim = class {
 			"scan",
 			"ram",
 			"zip",
-			"gun"
+			"gun",
+			"cloak",
+			"turret"
 		]) if (this[k] > 0 && --this[k] === 0) {
 			if (k === "scan" && this.rules > 2) this.safeTicks = Math.max(this.safeTicks, HANDOVER);
-			if (k === "ram" || k === "zip") this.safeTicks = Math.max(this.safeTicks, k === "zip" ? 60 : 45);
+			if (k === "ram" || k === "zip" || k === "cloak") this.safeTicks = Math.max(this.safeTicks, k === "zip" ? 60 : 45);
 			if (k === "zip" && this.rules > 1 && !this.power.toaster) {
 				this.slamming = true;
 				this.vy = SLAM_V;
@@ -798,6 +841,16 @@ var Sim = class {
 				}
 				continue;
 			}
+			if (this.cloak > 0) {
+				if (!o.hit) {
+					o.hit = true;
+					this.events.push({
+						t: "ghost",
+						points: this.earn(40)
+					});
+				}
+				continue;
+			}
 			o.touched = true;
 			o.minY = Math.min(o.minY, this.y);
 			if (!o.hit && s.foe && this.y >= s.top && !this.slamming) {
@@ -832,7 +885,6 @@ var Sim = class {
 			if (this.safeTicks <= 0 && this.rules > 3 && this.charged) {
 				this.special();
 				if (!this.charged) {
-					this.need = 72;
 					this.safeTicks = GRACE_TICKS;
 					this.events.push({
 						t: "rescue",
@@ -877,7 +929,7 @@ var Sim = class {
 				what: c.what,
 				points
 			});
-			if (this.cls && this.charge < this.need && !this.busy && ++this.charge === this.need) this.events.push({ t: "charged" });
+			if (this.cls && this.charge < 24 && !this.busy && ++this.charge === 24) this.events.push({ t: "charged" });
 		}
 		for (const p of this.pickups) if (!p.taken && Math.abs(p.z - this.dist) < .8 && Math.abs(this.x - laneX(p.lane)) < 1.1 && (this.y < 2 || this.aloft)) {
 			p.taken = true;

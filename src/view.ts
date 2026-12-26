@@ -1,9 +1,9 @@
 // Draws the game. Reads the Sim, never changes it.
 import * as T from 'three';
 import { C, ball, bead, box, card, drum, ease, fuse, mat, mix, painted, part, partsOf, pip, slab, solid, unit } from './build';
-import { makeHero, type Hero } from './hero';
+import { makeSentry, makeHero, type Hero } from './hero';
 import { CRYSTALS, caveFloor, caveWalls, closedSign } from './cave';
-import { CLASSES, Sim, DROP, FALL, FLY_Y, HOLE_LONG, holeFrom, type Hole, SHAPE, laneNow, laneX, lead, type Class, type Death, type Faction, type Kind, type Obstacle, type Power, type Treasure } from './sim';
+import { CLASSES, TURRET, TURRET_LANDS, Sim, DROP, FALL, FLY_Y, HOLE_LONG, holeFrom, type Hole, SHAPE, laneNow, laneX, lead, type Class, type Death, type Faction, type Kind, type Obstacle, type Power, type Treasure } from './sim';
 import { type Look, PLACES, legAt, route, signs } from './places';
 import { Air } from './air';
 import { far } from './forge';
@@ -341,7 +341,7 @@ export class View {
   private heroes: Partial<Record<Class, Hero>> = {}; private hero!: Hero; private pulse: T.Mesh; private pulseAt = -9; private pulseFar = 0; private boostAt = -9; private face = Math.PI; private blob: T.Mesh; private spot = spot();
   /** Who is after him. Built when first needed, or while the title screen has nothing better to do. */
   private hunter: Hunter = 'gulp'; private beasts: Partial<Record<Hunter, Beast>> = {}; private rims: Partial<Record<Hunter, Rim & { mesh: T.InstancedMesh }>> = {}; private staged = false; private stand1: T.Mesh | null = null; private hats: Partial<Record<Class, T.Object3D>> = {};
-  private pools: Record<Kind, Pool>; private gifts: Record<Power, Pool>; private badges: Record<Power, T.Object3D>; private skin = new Surf(0xffffff); private bubble: T.Mesh; private jets = new T.Group(); private lift = 0; private big = 1; private loot: Record<Treasure, T.InstancedMesh>;
+  private pools: Record<Kind, Pool>; private gifts: Record<Power, Pool>; private badges: Record<Power, T.Object3D>; private wet = part(box, new T.MeshBasicMaterial({ color: 0x7af0ff }), 0, 0, 0); private skin = new Surf(0xffffff, undefined, { blending: T.CustomBlending, blendSrc: T.ConstantAlphaFactor, blendDst: T.OneMinusConstantAlphaFactor, blendAlpha: 1 }); private bubble: T.Mesh; private jets = new T.Group(); private lift = 0; private big = 1; private loot: Record<Treasure, T.InstancedMesh>;
   private deck: T.Mesh; private deck2: T.Mesh; private cave = new T.Group(); private gravel = caveFloor(); private hole: Hole | null = null; private dist = 0; private fell = 0; private heroShade: T.Object3D[] = [];
   private glows: T.InstancedMesh; private pillars: T.InstancedMesh; private walls: T.InstancedMesh; private farPillars: T.InstancedMesh; private farWalls: T.InstancedMesh; private floorMarks = marks(true, 24); private airMarks = marks(false, 64); private roof: T.InstancedMesh;
   private jaws = new T.Group(); private air = new Air(); private gum: T.Mesh; private stars: T.Points; private planet: T.Object3D;
@@ -396,7 +396,7 @@ export class View {
 
     this.chunks = inst(solid(bevelled(1, 1, 1, 0.12), { rough: 0.45, metal: 0.2, wear: 0.6 }), new Surf(0xffffff), BURSTS * CHUNKS); this.chunks.visible = false;
     for (let i = 0; i < BURSTS * CHUNKS; i++) { this.chunks.setColorAt(i, this.tint.set(0xffffff)); this.chunkV.push({ v: new T.Vector3((rnd() - 0.5) * 9, 2 + rnd() * 6, 9 + rnd() * 9), s: new T.Vector3(0.18 + rnd() * 0.5, 0.14 + rnd() * 0.3, 0.12 + rnd() * 0.3) }); }
-    s.add(this.jet, this.rope); this.rope.visible = false; this.jet.visible = false;
+    s.add(this.jet, this.sideJet, this.sentryJet, this.post.root, this.rope); this.sideJet.visible = this.sentryJet.visible = false; this.rope.visible = false; this.jet.visible = false;
 
     // He is seen from behind the thing that chases him, so it closes in round the edges of the screen.
     { let t = 0; try { t = Number(localStorage.getItem('spacemarun.tier')) || 0; } catch { /* private window */ } if (t) { this.tier = this.from = Math.min(3, t - 1); setLite(this.tier >= 2); this.ratio = Math.min(this.ratio, [2, 1.5, 1.5, 1.1][this.tier]); } } // one step better than last time, in case it was a bad day
@@ -478,13 +478,28 @@ export class View {
   reset() { this.clear(); this.quick.clear(); this.blast.clear(); this.star.clear(); this.mood('station', 1); this.squirtAt = -9; this.jet.visible = false; this.bite = 0; this.shake = 0; this.cans.visible = this.chunks.visible = false; for (const b of this.bursts) b.at = -9; const h = this.hero; this.stage = 0; this.aim = 0; this.guardAt = this.hitAt = this.pulseAt = this.boostAt = -9; this.face = Math.PI; h.wear(0); this.ward(true, 0); for (const l of h.lost) l.visible = false; this.lift = 0; this.big = 1; this.plain(); if (this.lined) { this.lined = false; this.aura.visible = false; for (const k in this.heroes) { const o = this.heroes[k as Class]!; o.root.scale.setScalar(1); if (o !== h) o.root.removeFromParent(); } this.station(true); this.resize(); } if (this.staged) { this.staged = false; this.station(true); this.resize(); } this.show(null); if (this.stand1) this.stand1.visible = false; for (const k in this.hats) this.hats[k as Class]!.visible = false; h.root.rotation.set(0, 0, 0); h.root.scale.set(1, 1, 1); h.root.visible = true; h.body.rotation.set(0, 0, 0); }
 
   /** His blaster: a stream of water down his lane. */
-  squirt(lane: number, reach: number, now: number) { this.squirtAt = now; this.squirtX = laneX(lane); this.squirtFar = reach; }
+  squirt(lane: number, reach: number, now: number, shoulder = false) { if (shoulder) { Object.assign(this.side, { at: now, x: laneX(lane), far: reach }); return; } this.squirtAt = now; this.squirtX = laneX(lane); this.squirtFar = reach; }
+  /** The gun on his shoulder, and the sentry gun up ahead. z is a place on the track. */
+  private side = { at: -9, x: 0, far: 0 }; private sentry = { at: -9, x: 0, z: 0 }; private sideJet = this.wet.clone(); private sentryJet = this.wet.clone(); private post = makeSentry();
+  volley(lane: number, z: number, now: number) { this.sentry = { at: now, x: laneX(lane), z }; }
+  /** Drops the sentry gun out of the sky, swings it round to whatever it is shooting at, and leaves it behind when he has run past. */
+  private guns(sim: Sim, dist: number, y: number, now: number) {
+    const h = this.hero, t = (now - this.side.at) / 0.18, on = !!h.turret && t >= 0 && t < 1; if (h.turret) { const d = on ? Math.atan2(this.side.x - sim.x, Math.max(4, this.side.far)) : 0; h.turret.rotation.set(0, 0, 0); if (sim.cls) { h.turret.getWorldQuaternion(this.aimP).invert(); this.aimQ.setFromAxisAngle(this.aimV.set(0, 1, 0), -d); h.turret.quaternion.copy(this.aimP.multiply(this.aimQ)); } h.turret.position.z = 0.3 + (on ? (1 - t) * 0.12 : 0); }
+    this.sideJet.visible = on; if (on) { h.root.updateMatrixWorld(true); this.stream(this.sideJet, h.turret!.localToWorld(this.v.copy(h.spout)), this.s.set(this.side.x, y + 1.05, -Math.max(2, this.side.far)), t, 0.18); }
+    const p = this.post, ahead = sim.post - dist, up = sim.turret > 0 ? TURRET - sim.turret : 99, there = sim.cls === 'techmarine' && sim.post > 0 && ahead > -6; p.root.visible = there; this.sentryJet.visible = false; if (!there && sim.turret <= 0) return;
+    const fall = unit(up / TURRET_LANDS); p.root.position.set(0, this.path(sim.post) + (1 - fall * fall) * 30, -ahead);
+    const s = this.sentry, u = (now - s.at) / 0.17, shooting = u >= 0 && u < 1, yaw = shooting ? Math.atan2(-s.x, s.z - sim.post) : Math.PI + Math.sin(now * 2) * 0.5; let turn = yaw - p.top.rotation.y; turn -= Math.round(turn / (Math.PI * 2)) * Math.PI * 2; p.top.rotation.y += turn * (shooting ? 0.6 : 0.1);
+    if (shooting && fall >= 1) { p.root.updateMatrixWorld(true); this.stream(this.sentryJet, p.top.localToWorld(this.v.set(0, 0.28, -1.15)), this.s.set(s.x, this.path(s.z) + 1, dist - s.z), u, 0.34); }
+  }
+  /** One splash of water on its way from a to b. */
+  private stream(jet: T.Mesh, a: T.Vector3, b: T.Vector3, t: number, wide: number) {
+    const w = wide * (1 - t * 0.5), head = unit(0.25 + t * 2.5), tail = unit(t * 1.8 - 0.8); this.look.lerpVectors(a, b, tail); b.lerpVectors(a, b, head); a.copy(this.look); jet.visible = true;
+    jet.position.copy(a).add(b).multiplyScalar(0.5); jet.scale.set(w, w, Math.max(0.01, a.distanceTo(b))); jet.lookAt(b);
+  }
   /** The water, from wherever the end of the gun is to whatever it hit. */
   private spray(y: number, now: number) {
     const t = (now - this.squirtAt) / 0.18, on = t >= 0 && t < 1; this.jet.visible = on; if (!on) return;
-    const h = this.hero; h.root.updateMatrixWorld(true); const a = h.gun.localToWorld(this.v.copy(h.muzzle)), b = this.s.set(this.squirtX, y + 1.05, -Math.max(2, this.squirtFar)), w = 0.2 * (1 - t * 0.5);
-    const head = unit(0.25 + t * 2.5), tail = unit(t * 1.8 - 0.8); this.look.lerpVectors(a, b, tail); b.lerpVectors(a, b, head); a.copy(this.look);
-    this.jet.position.copy(a).add(b).multiplyScalar(0.5); this.jet.scale.set(w, w, Math.max(0.01, a.distanceTo(b))); this.jet.lookAt(b);
+    const h = this.hero; h.root.updateMatrixWorld(true); const a = h.gun.localToWorld(this.v.copy(h.muzzle)), b = this.s.set(this.squirtX, y + 1.05, -Math.max(2, this.squirtFar)); this.stream(this.jet, a, b, t, h.kind === 'sniper' ? 0.27 : 0.2);
   }
   /** Turns him at the waist: x bends, y twists. */
   private twist(x: number, y: number) { const t = this.hero.torso, p = this.aimV.set(0, 1.12, 0); t.rotation.set(x, y, 0, 'YXZ'); t.position.copy(p).sub(p.clone().applyEuler(t.rotation)); }
@@ -501,7 +516,7 @@ export class View {
     const h = this.hero, held = sim.gun > 0, t = now - this.squirtAt, on = held || (t >= 0 && t < 0.3);
     this.aim = on ? Math.min(1, Math.max(this.aim, 0.12) + dt / 0.085) : Math.max(0, this.aim - dt / 0.3); h.gun.visible = this.stage < 2 || this.aim > 0; h.gun.quaternion.copy(h.rest); h.gun.position.copy(h.hand);
     if (this.aim <= 0) return;
-    const k = on ? ease(this.aim) : this.aim * this.aim * (3 - 2 * this.aim), kick = held ? 0.35 + Math.sin(now * 95) * 0.25 : t < 0.03 ? t / 0.03 : unit(1 - (t - 0.03) / 0.2) ** 2, hard = h.kind === 'heavy' ? 1.7 : h.kind === 'tactical' ? 1.5 : 1.1;
+    const k = on ? ease(this.aim) : this.aim * this.aim * (3 - 2 * this.aim), kick = held ? 0.35 + Math.sin(now * 95) * 0.25 : t < 0.03 ? t / 0.03 : unit(1 - (t - 0.03) / 0.2) ** 2, hard = h.kind === 'heavy' ? 1.7 : h.kind === 'sniper' ? 1.9 : h.kind === 'tactical' ? 1.5 : 1.1;
     // How far round he has to come. Lying down he shoots past his own head instead.
     const away = sim.slide > 0 ? 0 : unit(this.face / Math.PI), open = away * 0.42 * k, waist = away * 1.0 * k; /* side on, so the gun, both hands and his chest stay in view */ h.root.rotation.y += open; this.twist((-0.1 * away + kick * hard * 0.2) * k, waist - kick * hard * 0.16 * k); h.root.position.z += kick * hard * 0.07;
     // Which way the target is, as seen from his chest.
@@ -509,9 +524,9 @@ export class View {
     const low = h.kind === 'heavy' ? 1.24 : 1.46, across = Math.abs(d.x), right = this.spotR.set(0.24 - across * 0.06, low, -0.05 - across * (this.stage >= 2 ? 0.45 : h.kind === 'heavy' ? 0.58 : 0.52)).addScaledVector(d, 0.5 * (1 - across) - kick * hard * 0.09), [al, ar] = h.arms; this.reach(ar, right, k);
     // The gun points at the target whatever the arm is doing, and jumps up a little.
     const level = this.aimP.setFromUnitVectors(this.aimV.set(0, 0, -1), d); this.aimQ.copy(ar.quaternion).invert().multiply(level).multiply(this.turn(-1, 0, 0, -kick * hard * 0.22)); h.gun.quaternion.slerp(this.aimQ, k);
-    const way = h.kind === 'bulwark' && this.stage < 2 ? 'shield' : h.kind === 'assault' && this.stage < 2 ? 'hammer' : this.stage >= 4 ? 'modest' : 'both';
+    const way = h.kind === 'bulwark' && this.stage < 2 ? 'shield' : h.tool && this.stage < 2 ? 'hammer' : this.stage >= 4 ? 'modest' : 'both';
     if (way === 'both') { // the other hand goes to wherever on the gun it can reach
-      const from = this.spotR.copy(h.hand).applyQuaternion(ar.quaternion).add(ar.position), len = h.hand.length(); let best = 9, at = 0; const most = h.kind === 'tactical' ? 0.45 : h.kind === 'heavy' ? 0.5 : 0.08;
+      const from = this.spotR.copy(h.hand).applyQuaternion(ar.quaternion).add(ar.position), len = h.hand.length(); let best = 9, at = 0; const most = h.rifled ? 0.45 : h.kind === 'heavy' ? 0.5 : 0.08;
       for (let i = 0; i <= 5; i++) { const s = (i / 5) * most, off = Math.abs(this.aimV.copy(from).addScaledVector(d, s).distanceTo(al.position) - len); if (off < best) { best = off; at = s; } }
       this.reach(al, this.spotL.copy(from).addScaledVector(d, at), k);
     } else if (way === 'shield') this.reach(al, this.spotL.set(-0.62, 1.2, -0.4), k); // fires past the edge of it
@@ -521,7 +536,9 @@ export class View {
   }
   private turnQ = new T.Quaternion(); private turn(x: number, y: number, z: number, a: number) { return this.turnQ.setFromAxisAngle(this.aimV.set(x, y, z), a); }
   private rope = part(box, new T.MeshBasicMaterial({ color: 0xe8d9b0 }), 0, 0, 0);
-  private jet = part(box, new T.MeshBasicMaterial({ color: 0x7af0ff }), 0, 0, 0); private squirtAt = -9; private squirtX = 0; private squirtFar = 0;
+  private jet = this.wet; private squirtAt = -9; private squirtX = 0; private squirtFar = 0;
+  /** The Sniper's cloak: 1 is solid. The blending is always on, so switching it never has to build a new shader. */
+  private ghost(k: number) { const s = this.skin; s.blendAlpha = k; s.transparent = k < 1; }
   /** Slowly repaints the station for whoever has taken it over. */
   private mood(who: Mood, k: number) {
     const raid = who !== 'station' && who !== 'cave', own = this.here > 0 && raid, m = own ? blend(MOOD[who], MOOD.station) : MOOD[who], to = (c: T.Color, hex: number) => c.lerp(this.tint.set(hex), k);
@@ -559,7 +576,7 @@ export class View {
   /** The Bulwark's own shield: glowing while it will take a hit, switched off until it is back. */
   private ward(up: boolean, now: number, full = 1) { const w = this.hero.ward; if (!w) return; w.off.visible = !up; (w.off.material as T.ShaderMaterial).uniforms.uK.value = full; w.rim.forEach((m, i) => { m.visible = up; (m.material as T.MeshBasicMaterial).opacity = (i ? 0.32 : 0.75) + Math.sin(now * 5) * (i ? 0.14 : 0.2); }); }
   /** Back to an ordinary, unassisted marine. */
-  private plain() { for (const k in this.badges) this.badges[k as Power].visible = false; this.bubble.visible = this.jets.visible = false; this.skin.color.set(0xffffff); }
+  private plain() { this.ghost(1); this.hero.turret?.rotation.set(0, 0, 0); this.side.at = this.sentry.at = -9; this.sideJet.visible = this.sentryJet.visible = this.post.root.visible = false; for (const k in this.badges) this.badges[k as Power].visible = false; this.bubble.visible = this.jets.visible = false; this.skin.color.set(0xffffff); }
   private powers(sim: Sim, now: number, dt: number) {
     const on = (k: Power) => sim.power[k] > 0 && (sim.power[k] > 75 || Math.sin(now * 16) > -0.2); // flickers just before it stops
     let n = 0; for (const k of ['beer', 'halo', 'magnet', 'watch'] as const) { const b = this.badges[k]; b.visible = on(k); if (sim.power[k] > 0) { b.scale.setScalar(k === 'halo' ? 0.8 : k === 'beer' ? 0.42 : 0.55); b.position.set(0, 2.45 + n++ * 0.55 + Math.sin(now * 4) * 0.05, 0); b.rotation.y = k === 'halo' ? 0 : now * 3; } }
@@ -709,7 +726,7 @@ export class View {
     const arms = (x: number, z: number, x2 = x, z2 = z) => { al.rotation.set(x, 0, -z); ar.rotation.set(x2, 0, z2); }; // z: 0 = down, pi = straight up, negative = across his body
     switch (this.stage) {
       case 0: { // Full armour. A proper soldier's run, until Gulp gets close. Then: arms up, flapping.
-        const flap = ease(unit((scared - 0.3) / 0.35)), up = 2.5, still = h.kind === 'tactical' ? 1 : h.kind === 'heavy' ? 0.15 : 0.35; // hammers and shields swing less
+        const flap = ease(unit((scared - 0.3) / 0.35)), up = 2.5, still = h.rifled ? 1 : h.kind === 'heavy' ? 0.15 : 0.35; // hammers and shields swing less
         arms(mix(-sn * 0.62 * still - 0.1, sn * 0.6, flap), mix(0.2, up + Math.cos(p * 1.1) * 0.22, flap), mix(sn * (h.kind === 'heavy' ? 0.08 : 0.45) - (h.kind === 'heavy' ? 0.05 : 0.25), -Math.sin(p * 0.9 + 0.8) * 0.7, flap), mix(0.2, up + Math.sin(p * 1.1) * 0.22, flap));
         if (h.kind === 'heavy' && flap < 0.5) al.rotation.set(0.42 + sn * 0.05, 0.15, 0.5); // it takes both hands
         if (slide) { b.rotation.x = 1.3; b.position.set(0, 0.32, -0.8); legs(0.1, -0.1, 0.1, -0.2, -0.5); h.head.rotation.x = -0.5; arms(0.3, 0.7); } // flat on his backpack
@@ -771,21 +788,21 @@ export class View {
   /** Where each one stands on the title screen: x is to the right on the screen, y the height of his stand. */
   private lined = false; private spots: { x: number; y: number; z: number }[] = []; private stands: T.Object3D[] = []; private stage0 = new T.Group(); private cap!: T.Mesh; private grown = CLASSES.map(() => 1);
   private station(on: boolean) { if (!on) this.air.group.visible = false; for (const o of [this.landmark, this.posters, this.prints.mesh, ...this.outer]) if (!on) o.visible = false; else if (o !== this.landmark) o.visible = true; for (const o of [this.pillars, this.walls, this.farPillars, this.farWalls, this.roof]) o.visible = on; this.glows.visible = on && this.tier < 2; this.stage0.visible = !on; if (!on) this.deck.visible = this.deck2.visible = this.cave.visible = this.gravel.visible = false; }
-  /** Fits all five into this part of the screen, and says where each of them ended up. */
+  /** Fits all of them into this part of the screen, and says where each of them ended up. */
   lineup(at: { x: number; y: number; width: number; height: number }) {
     if (!this.stands.length) {
-      for (let i = 0; i < 5; i++) { const p = part(drum, mat(0x46525f, { rough: 0.45, metal: 0.4 }), 0, 0, 0); this.stands.push(p); this.stage0.add(p); }
+      for (let i = 0; i < CLASSES.length; i++) { const p = part(drum, mat(0x46525f, { rough: 0.45, metal: 0.4 }), 0, 0, 0); this.stands.push(p); this.stage0.add(p); }
       this.cap = part(drum, mat(0x5fb4e0, { rough: 0.3, wear: 0, glow: 0.25 }), 0, 0, 0, 2.06, 0.14, 2.06); this.stage0.add(this.cap, part(box, mat(0x2c343e), 0, -5.5, 1.6, 40, 10, 7)); this.scene.add(this.stage0);
     }
-    const tall = at.width < at.height * 1.3, wide = tall ? 6.7 : 8.6, high = tall ? 6.3 : 4.3, low = -0.75;
-    this.spots = tall ? [{ x: -2.2, y: 3.25, z: 1.4 }, { x: 0, y: 3.25, z: 1.4 }, { x: 2.2, y: 3.25, z: 1.4 }, { x: -1.35, y: 0, z: 0 }, { x: 1.35, y: 0, z: 0 }] : [{ x: -3.3, y: 0, z: 0 }, { x: -1.65, y: 0.9, z: 0.9 }, { x: 0, y: 0, z: 0 }, { x: 1.65, y: 0.9, z: 0.9 }, { x: 3.3, y: 0, z: 0 }];
+    const tall = at.width < at.height * 1.3, wide = tall ? 8.2 : at.width < 420 ? 12.4 : 11.4, high = tall ? 7.5 : 4.3, low = tall ? -1.35 : -0.75;
+    this.spots = tall ? [-3.15, -1.05, 1.05, 3.15].map((x) => ({ x, y: 3.75, z: 1.4 })).concat([-2.4, 0, 2.4].map((x) => ({ x, y: 0, z: 0 }))) : CLASSES.map((_, i) => ({ x: (i - 3) * 1.6, y: i % 2 ? 0.9 : 0, z: i % 2 ? 0.9 : 0 }));
     if (!this.lined) for (const k of CLASSES) { const h = this.made(k); h.wear(0); h.plate.visible = true; for (const l of h.lost) l.visible = false; this.scene.add(h.root); }
     this.lined = true; this.station(false);
     const w = innerWidth, h = innerHeight, px = Math.min(at.width / wide, at.height / high), half = Math.tan((21 * Math.PI) / 180), far = h / (2 * half * px), middle = low + high / 2 - (h / 2 - at.y - at.height / 2) / px;
     this.cam.fov = 42; this.cam.updateProjectionMatrix(); this.cam.position.set(0, middle, -far); this.cam.rotation.set(0, Math.PI, 0);
     return this.spots.map((s, i) => {
       this.stands[i].scale.set(1.9, s.y + 0.5, 1.9); this.stands[i].position.set(-s.x, (s.y - 0.5) / 2, s.z);
-      const k = px * (far / (far + s.z)), y = (v: number) => h / 2 - (v - middle) * k, top = y(s.y + 2.45); return { x: w / 2 + s.x * k, y: top, w: (tall ? 2.15 : 1.6) * k, h: y(s.y - 0.2) - top };
+      const k = px * (far / (far + s.z)), y = (v: number) => h / 2 - (v - middle) * k, top = y(s.y + 2.45); return { x: w / 2 + s.x * k, y: top, w: (tall ? (s.y ? 2.05 : 2.3) : 1.56) * k, h: y(s.y - (tall ? 1 : 0.2)) - top };
     });
   }
   /** Standing about, breathing. */
@@ -846,7 +863,7 @@ export class View {
     this.powers(sim, now, dt); this.lift += ((sim.aloft ? 1 : 0) - this.lift) * Math.min(1, dt * 5);
     h.root.position.set(x, y + fell, 0); this.bank += ((laneX(sim.lane) - sim.x) * (sim.cls === 'vanguard' ? -0.3 : -0.16) * Math.cos(this.face) - this.bank) * Math.min(1, dt * 18); h.root.rotation.z = this.bank; h.root.rotation.y = this.face + ease(unit((now - this.hitAt) / 0.45)) * Math.PI * 2; // spins out of whatever he just lost
     this.blast.play(x, y + fell, now); { const t = this.blast.far(now) * 1.15; if (t > 0 && t < 1 && y > 0 && !sim.slamming) { const a = -ease(t) * Math.PI * 2; h.body.rotation.x += a; h.body.position.y += 1.2 - 1.2 * Math.cos(a); h.body.position.z -= 1.2 * Math.sin(a); } } // a somersault, round his middle
-    this.shoot(sim, now, dt); this.quick.play(h.root, this.skin, x, y + fell, now, this.tier >= 2); this.spray(fell, now); this.lead(sim, dist, now);
+    this.shoot(sim, now, dt); this.quick.play(h.root, this.skin, x, y + fell, now, this.tier >= 2); this.spray(fell, now); this.guns(sim, dist, fell, now); this.ghost(sim.cloak > 0 && (sim.cloak > 60 || Math.sin(now * 22) > -0.3) ? 0.4 : 1); this.lead(sim, dist, now);
     this.blob.position.set(x, 0.02, 0); this.blob.scale.setScalar(1 / (1 + y * 0.45));
     this.aura.visible = sim.charged && !falling; if (this.aura.visible) { this.aura.position.set(x, 0.035, 0); this.aura.scale.setScalar(3.6 + Math.sin(now * 9) * 0.5); }
     this.peeking -= dt; { const close = Math.max(sim.danger * 0.58, this.peeking > 0 ? 0.4 : 0); this.bite += (close - this.bite) * Math.min(1, dt * (close > this.bite ? 12 : 4)); } this.setJaws(this.bite, now);
