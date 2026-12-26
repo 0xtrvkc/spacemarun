@@ -12,7 +12,7 @@ import { order } from './order';
 import { unpack } from './forge';
 import { ready } from './surface';
 import { board, overall, playerName, setName, submit, type Board, type Row } from './board';
-import { RULES, BONK, Act, CHARGE, CLASSES, GUN, HZ, RAM, SCAN, ZIP, LAYERS, POWERS, SHOTS, Sim, type Class, type Input, type Death, type Faction, type Kind, type Power, type Treasure } from './sim';
+import { RULES, BONK, Act, CLASSES, GUN, HZ, RAM, SCAN, ZIP, LAYERS, POWERS, SHOTS, Sim, type Class, type Input, type Death, type Faction, type Kind, type Power, type Treasure } from './sim';
 import { Tutorial, type Skill } from './tutorial';
 import { View } from './view';
 import * as snd from './audio';
@@ -125,13 +125,13 @@ let filled = -1;
 /** Ticks before the end of a scan when it says that he is about to need you again. */
 const HANDOFF = 75;
 function special() {
-  const el = $('special'), c = CLASS[cls], on = sim.bonk > 0 ? sim.bonk / BONK : sim.scan > 0 ? sim.scan / SCAN : sim.ram > 0 ? sim.ram / RAM : sim.zip > 0 ? sim.zip / ZIP : sim.gun > 0 ? sim.gun / GUN : 0, state = !sim.cls ? 'off' : on ? 'on' : sim.charged ? 'full' : 'fill', at = Math.min(CHARGE, sim.charge);
+  const el = $('special'), c = CLASS[cls], on = sim.bonk > 0 ? sim.bonk / BONK : sim.scan > 0 ? sim.scan / SCAN : sim.ram > 0 ? sim.ram / RAM : sim.zip > 0 ? sim.zip / ZIP : sim.gun > 0 ? sim.gun / GUN : 0, state = !sim.cls ? 'off' : on ? 'on' : sim.charged ? 'full' : 'fill', at = Math.min(sim.need, sim.charge);
   if (el.dataset.state !== state || el.dataset.cls !== cls || filled !== at) {
     const grew = state !== 'on' && at > filled && filled >= 0; filled = at; el.dataset.state = state; el.dataset.cls = cls; el.hidden = state === 'off';
-    el.querySelector('span')!.textContent = state === 'full' ? 'Ready!' : state === 'on' ? '' : `${at}/${CHARGE}`; el.querySelector('em')!.textContent = state === 'full' ? `${touch ? 'Tap' : 'E'} to ${c.verb}!` : c.verb;
+    el.querySelector('span')!.textContent = state === 'full' ? 'Ready!' : state === 'on' ? '' : `${at}/${sim.need}`; el.querySelector('em')!.textContent = state === 'full' ? `${touch ? 'Tap' : 'E'} to ${c.verb}!` : c.verb;
     if (grew) { const d = el.firstElementChild!; d.classList.remove('up'); void (d as HTMLElement).offsetWidth; d.classList.add('up'); }
   }
-  el.style.setProperty('--k', (on || at / CHARGE).toFixed(3)); document.body.classList.toggle('scan', mode === 'run' && sim.scan > 0);
+  el.style.setProperty('--k', (on || at / sim.need).toFixed(3)); document.body.classList.toggle('scan', mode === 'run' && sim.scan > 0);
   { const a = $('auto'), steers = mode === 'run' && sim.steering, soon = sim.scan <= HANDOFF; a.hidden = !steers; if (steers) { a.style.setProperty('--k', (sim.scan / SCAN).toFixed(3)); if (a.classList.contains('soon') !== soon || !a.textContent) { a.classList.toggle('soon', soon); a.textContent = soon ? 'Get ready to steer!' : 'Autopilot'; } } }
   const s = $('armour'); s.dataset.plate = String(sim.plate); s.dataset.shield = sim.cls === 'bulwark' ? (sim.shielded ? 'up' : 'down') : ''; 
   s.style.setProperty('--k', (1 - Math.max(0, sim.shieldAt - sim.dist) / sim.shieldEvery).toFixed(2));
@@ -282,6 +282,7 @@ function tick() {
     else if (e.t === 'jump2') { snd.sfx.jump2(); view.leap(clock); view.bump(0.25); pop('DOUBLE JUMP!'); tried('assault'); }
     else if (e.t === 'slam') { snd.sfx.slam(); view.ring('slam', clock); view.bump(e.n === 5 ? 1 : 0.55); view.burst('forms', sim.lane, sim.dist, clock, [0x46616b, 0x3d5660, 0xff8a00]); pop(e.n === 5 ? 'MEGA BONK!' : `BONK ${e.n}!`); navigator.vibrate?.(70); }
     else if (e.t === 'done' && sim.cls === 'tactical') { snd.sfx.power(); pop('YOUR TURN!'); if (!lesson) radio('YOUR TURN! STEER!', 1.4); navigator.vibrate?.([30, 40, 30]); }
+    else if (e.t === 'rescue') { snd.sfx.saved(); view.bump(0.7); pop(`SAVED BY YOUR ${CLASS[e.cls].verb}!`); navigator.vibrate?.([30, 30, 60]); }
     else if (e.t === 'kick') { snd.sfx.slam(); view.kick(clock); view.bump(0.9); view.burst('forms', sim.lane, sim.dist, clock, [0x46616b, 0x3d5660, 0xff8a00]); pop(e.n ? `BOOT! ${e.n} FLATTENED!` : 'BOOTS DOWN!'); navigator.vibrate?.(70); }
     else if (e.t === 'block') { snd.sfx.block(); view.guard(clock); tried('bulwark'); view.bump(0.5); pop('BLOCKED!'); }
     else if (e.t === 'saved') { snd.sfx.saved(); view.bump(0.6); pop('HALO SAVED YOU!'); }
@@ -317,7 +318,7 @@ function advance(dt: number) {
   } else view.title(clock, dt);
 }
 
-function setPaused(p: boolean) { if (mode !== 'run' || p === paused) return; paused = p; acc = 0; queue = []; snd.suspend(p); $('about').hidden = !!lesson; $('p-how').textContent = `Fill the diamond with loot, then ${touch ? 'tap it, or double tap anywhere' : 'press E'}.`; $('quit').querySelector('small')!.textContent = lesson || !p ? '' : `Your ${sim.score.toLocaleString()} points won't count`; show(); }
+function setPaused(p: boolean) { if (mode !== 'run' || p === paused) return; paused = p; acc = 0; queue = []; snd.suspend(p); $('about').hidden = !!lesson; $('p-how').textContent = `Fill the diamond with loot, then ${touch ? 'tap it, or double tap anywhere' : 'press E'}. If you get hit first, it goes off and saves you, but takes longer to refill.`; $('quit').querySelector('small')!.textContent = lesson || !p ? '' : `Your ${sim.score.toLocaleString()} points won't count`; show(); }
 /** Back to the menu in the middle of a run. Only a death writes a score down, so this one is gone: no best, no leaderboard. */
 function quit() {
   if (mode !== 'run') return; paused = false; acc = 0; queue = []; log = []; fingers.clear(); snd.suspend(false); snd.hush(); snd.music(false); snd.mood(null); endLesson();

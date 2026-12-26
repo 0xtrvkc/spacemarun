@@ -38,13 +38,16 @@ export type Class = 'tactical' | 'assault' | 'bulwark' | 'vanguard' | 'heavy';
 export const CLASSES: readonly Class[] = ['tactical', 'assault', 'bulwark', 'vanguard', 'heavy'];
 /** Things to pick up before the special is ready. */
 export const CHARGE = 24;
+/** And after one that went off by itself to save him. Tapping in time has to stay the better deal. */
+export const RESCUED = 72;
 /** Ticks: how long each special lasts. */
 export const BONK = 300, SCAN = 360, RAM = 165, ZIP = 120, GUN = 240;
 /**
  * Which version of the rules a run was played by. Older runs are still judged by their own.
  * 1 (or none): before the grapple grew. 2: before the scan steered, a hit left the Tactical some combo, and the shield took longer.
+ * 3: before a special that was ready went off by itself to save him from a hit.
  */
-export const RULES = 3;
+export const RULES = 4;
 const OLD_ZIP = 84, OLD_SHIELD = 500, OLD_SCAN = 480;
 /** Ticks: how long a swipe keeps the scan's hands off, and how long nothing hurts once it is over. */
 const HANDS_ON = 40, HANDOVER = 60;
@@ -70,6 +73,7 @@ export type Ev =
   | { t: 'charged' | 'plate' | 'jump2' | 'block' | 'ready' | 'done' }
   | { t: 'slam'; n: number }
   | { t: 'kick'; n: number }
+  | { t: 'rescue'; cls: Class }
   | { t: 'special'; cls: Class }
   | { t: 'squirt'; lane: number; reach: number; auto?: true }
   | { t: 'kill'; kind: Kind; lane: number; z: number; by: 'squirt' | 'stomp' | 'slam'; points: number }
@@ -213,7 +217,9 @@ export class Sim {
   course(obstacles: Obstacle[], loot: Loot[], rows: typeof this.rows = []) { this.obstacles = obstacles; this.lootList = loot; this.pickups = []; this.rows = rows; this.nextZ = Infinity; this.flat = true; }
 
   /** The special is ready to use. */
-  get charged() { return !!this.cls && this.charge >= CHARGE; }
+  get charged() { return !!this.cls && this.charge >= this.need; }
+  /** Things to pick up this time before the special is ready. */
+  need = CHARGE;
   /** The Bulwark's shield will take the next hit. */
   get shielded() { return this.cls === 'bulwark' && this.dist >= this.shieldAt; }
   /** Nothing can hurt him, and what he runs into breaks. */
@@ -272,7 +278,7 @@ export class Sim {
   private special() {
     if (!this.charged || this.busy) return;
     if ((this.cls === 'assault' || this.cls === 'vanguard') && (this.power.toaster > 0 || this.falling)) return; // needs a floor to hit
-    this.charge = 0; this.events.push({ t: 'special', cls: this.cls! });
+    this.charge = 0; this.need = CHARGE; this.events.push({ t: 'special', cls: this.cls! });
     if (this.cls === 'bulwark') this.ram = RAM;
     else if (this.cls === 'heavy') this.gun = GUN;
     else if (this.cls === 'vanguard') { this.zip = this.rules < 2 ? OLD_ZIP : ZIP; this.gap = this.leash; }
@@ -418,6 +424,7 @@ export class Sim {
       if (this.smashing) { o.broken = true; this.earn(25); this.events.push({ t: 'crash', kind: o.kind, lane: o.lane, z: o.z }); continue; }
       if (this.safeTicks <= 0 && this.shielded) { this.shieldAt = this.dist + this.shieldEvery; this.safeTicks = GRACE_TICKS; this.events.push({ t: 'block' }); }
       if (this.safeTicks <= 0 && this.power.halo > 0) { this.power.halo = 0; this.safeTicks = GRACE_TICKS; this.events.push({ t: 'saved' }); }
+      if (this.safeTicks <= 0 && this.rules > 3 && this.charged) { this.special(); if (!this.charged) { this.need = RESCUED; this.safeTicks = GRACE_TICKS; this.events.push({ t: 'rescue', cls: this.cls! }); } } // the last thing between him and a hit
       const last = this.safeTicks <= 0 && this.stage >= LAYERS; if (last) this.killer = o.kind;
       if (last && o.kind === 'vending') { this.lane = o.lane; this.dist = Math.min(this.dist, o.z - reach); this.die('vending'); return; }
       if (last && o.kind === 'snot') { this.die('slip'); return; }
@@ -430,7 +437,7 @@ export class Sim {
       if (c.taken || Math.abs(c.z - this.dist) > (pulled ? 1.2 : 0.7) || (!pulled && Math.abs(this.x - laneX(c.lane)) > 0.9) || (c.high ? this.y < 1.5 : this.y > 1.5 && !pulled && !this.slamming && !this.aloft)) continue;
       c.taken = true; const points = this.earn(WORTH[c.what]); this.loot += points; this.gap = Math.min(this.leash, this.gap + 0.2);
       this.events.push({ t: 'loot', what: c.what, points });
-      if (this.cls && this.charge < CHARGE && !this.busy && ++this.charge === CHARGE) this.events.push({ t: 'charged' });
+      if (this.cls && this.charge < this.need && !this.busy && ++this.charge === this.need) this.events.push({ t: 'charged' });
     }
     for (const p of this.pickups) if (!p.taken && Math.abs(p.z - this.dist) < 0.8 && Math.abs(this.x - laneX(p.lane)) < 1.1 && (this.y < 2 || this.aloft)) { p.taken = true; this.activate(p.what); }
   }

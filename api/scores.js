@@ -327,7 +327,7 @@ var Sim = class {
 	/** Without a class there are no perks and no special: that is the tutorial, until its last lesson. */
 	cls;
 	rules;
-	constructor(seed, cls = null, rules = 3) {
+	constructor(seed, cls = null, rules = 4) {
 		this.rules = rules;
 		this.cls = cls;
 		this.plate = cls === "heavy";
@@ -348,8 +348,10 @@ var Sim = class {
 	}
 	/** The special is ready to use. */
 	get charged() {
-		return !!this.cls && this.charge >= 24;
+		return !!this.cls && this.charge >= this.need;
 	}
+	/** Things to pick up this time before the special is ready. */
+	need = 24;
 	/** The Bulwark's shield will take the next hit. */
 	get shielded() {
 		return this.cls === "bulwark" && this.dist >= this.shieldAt;
@@ -463,6 +465,7 @@ var Sim = class {
 		if (!this.charged || this.busy) return;
 		if ((this.cls === "assault" || this.cls === "vanguard") && (this.power.toaster > 0 || this.falling)) return;
 		this.charge = 0;
+		this.need = 24;
 		this.events.push({
 			t: "special",
 			cls: this.cls
@@ -826,6 +829,17 @@ var Sim = class {
 				this.safeTicks = GRACE_TICKS;
 				this.events.push({ t: "saved" });
 			}
+			if (this.safeTicks <= 0 && this.rules > 3 && this.charged) {
+				this.special();
+				if (!this.charged) {
+					this.need = 72;
+					this.safeTicks = GRACE_TICKS;
+					this.events.push({
+						t: "rescue",
+						cls: this.cls
+					});
+				}
+			}
 			const last = this.safeTicks <= 0 && this.stage >= 4;
 			if (last) this.killer = o.kind;
 			if (last && o.kind === "vending") {
@@ -863,7 +877,7 @@ var Sim = class {
 				what: c.what,
 				points
 			});
-			if (this.cls && this.charge < 24 && !this.busy && ++this.charge === 24) this.events.push({ t: "charged" });
+			if (this.cls && this.charge < this.need && !this.busy && ++this.charge === this.need) this.events.push({ t: "charged" });
 		}
 		for (const p of this.pickups) if (!p.taken && Math.abs(p.z - this.dist) < .8 && Math.abs(this.x - laneX(p.lane)) < 1.1 && (this.y < 2 || this.aloft)) {
 			p.taken = true;
@@ -1046,7 +1060,7 @@ var Sim = class {
 	}
 };
 /** Plays a recorded run again. This is what a server would do to check a score. */
-function replay(seed, log, ticks, cls = null, rules = 3) {
+function replay(seed, log, ticks, cls = null, rules = 4) {
 	const s = new Sim(seed, cls, rules);
 	let i = 0;
 	while (s.tick < ticks && !s.dead) {
@@ -1170,7 +1184,7 @@ function check(b) {
 			act
 		});
 	}
-	const s = replay(b.seed, log, b.ticks, cls, b.rules === void 0 ? 1 : whole(b.rules, 3) && b.rules > 0 ? b.rules : fail400());
+	const s = replay(b.seed, log, b.ticks, cls, b.rules === void 0 ? 1 : whole(b.rules, 4) && b.rules > 0 ? b.rules : fail400());
 	if (!s.dead) throw new No(400, "that run never ended");
 	return {
 		cls,

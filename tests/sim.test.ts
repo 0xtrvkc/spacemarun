@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { STEPS, Tutorial, type Skill } from '../src/tutorial.ts';
-import { RULES, CHARGE, CLASSES, SHIELD_EVERY, holeFrom, Sim, Act, SHOTS, type Class, invasionAt, replay, POWERS, SHAPE, type Power } from '../src/sim.ts';
+import { RESCUED, RULES, CHARGE, CLASSES, SHIELD_EVERY, holeFrom, Sim, Act, SHOTS, type Class, invasionAt, replay, POWERS, SHAPE, type Power } from '../src/sim.ts';
 
 // A careful player who can only see the next row and has human-ish reflexes.
 function bot(s: Sim): Act[] {
@@ -182,6 +182,14 @@ for (let z = 0; z < 6000; z++) { const h = holeFrom(z); assert.ok(!invasionAt(h.
   // A swipe still works while he steers himself, and he comes back to the path after it. A hit takes half the combo, or all of it by the old rules.
   { let moved = 0, back = 0; for (let seed = 1; seed <= 40; seed++) { const s = new Sim(seed, 'tactical'); while (s.dist < 200 || s.y > 0) s.step(bot(s)); s.charge = CHARGE; s.step([Act.Special]); for (let i = 0; i < 60; i++) s.step([]); const to = s.lane === 0 ? Act.Right : Act.Left, was = s.lane; s.step([to]); if (s.lane !== was) moved++; for (let i = 0; i < 70; i++) s.step([]); if (s.lane === s.way[s.wayAt].lane) back++; } assert(moved >= 36, `swipes work: ${moved}`); assert.equal(back, 40); }
   for (const [cls, rules, left] of [['tactical', RULES, 10], ['tactical', 2, 0], ['bulwark', RULES, 0]] as const) { const s = new Sim(1, cls, rules); s.shieldAt = 1e9; s.combo = 21; s.lootList = []; s.obstacles = [thing('forms', 1, 20, 1)]; while (s.dist < 24) { s.pickups = []; s.lootList = []; s.step([]); } assert.deepEqual([s.stage, s.combo], [1, left], cls + rules); }
+  // A hit while the special is ready sets it off instead: no armour or combo lost, whatever it was. The next one counts, and the refill takes longer.
+  for (const cls of CLASSES) for (const kind of Object.keys(SHAPE) as (keyof typeof SHAPE)[]) for (const rules of [3, RULES]) {
+    const s = new Sim(1, cls, rules), log: string[] = []; s.charge = CHARGE; s.combo = 20; s.stage = 4; s.plate = false; s.shieldAt = 1e9; s.obstacles = [thing(kind, 1, 20, 0)]; // naked: any hit would end it
+    while (!s.dead && s.dist < 24) { s.pickups = []; s.lootList = []; s.obstacles = s.obstacles.filter((o) => o.id === 4e6); s.step([]); log.push(...s.events.map((e) => e.t)); }
+    if (rules === 3) assert(s.dead, `${kind} by the old rules`); else assert.deepEqual([s.dead, s.stage, s.combo >= 20, s.charge, s.need, log.filter((e) => e === 'rescue').length], [null, 4, true, 0, RESCUED, 1], `${cls} ${kind}`);
+  }
+  { const s = new Sim(1, 'bulwark'); s.charge = CHARGE; s.obstacles = [thing('forms', 1, 20, 0)]; while (s.dist < 24) { s.pickups = []; s.lootList = []; s.step([]); } assert.equal(s.charge, CHARGE, 'the shield goes first'); }
+  { const s = new Sim(1, 'heavy'); s.charge = CHARGE; s.obstacles = [thing('forms', 1, 20, 0), thing('forms', 1, 300, 1)]; while (s.dist < 305) { s.pickups = []; s.lootList = []; s.obstacles = s.obstacles.filter((o) => o.id >= 4e6); s.step([]); } assert.deepEqual([s.plate, s.stage], [false, 0], 'the second hit counts'); s.charge = RESCUED - 1; assert(!s.charged); s.charge++; assert(s.charged); s.step([Act.Special]); assert.equal(s.need, CHARGE, 'back to normal'); }
   // Assault
   { const { s, log } = run('assault', [], 11, { 2: Act.Jump, 14: Act.Jump, 20: Act.Jump }); assert.equal(log.filter((e) => e === 'jump2').length, 1, 'one extra jump'); assert(s.y > 0); const one = run('assault', [], 11, { 2: Act.Jump }); assert.equal(one.s.y, 0); }
   // Two jumps clear whatever stands on the floor, with room for error. One jump never clears a tall thing, and nothing clears what hangs from the roof.
