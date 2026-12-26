@@ -13,6 +13,7 @@ import { unpack } from './forge';
 import { ready } from './surface';
 import { board, overall, playerName, setName, submit, type Board, type Row } from './board';
 import { RULES, BONK, Act, CLASSES, GUN, CLOAK, TURRET, CHARGE, HZ, RAM, SCAN, ZIP, LAYERS, POWERS, SHOTS, Sim, type Class, type Input, type Death, type Faction, type Kind, type Power, type Treasure } from './sim';
+import { LIGHTS, OPENING, ROAR, TURN } from './opening';
 import { Tutorial, type Skill } from './tutorial';
 import { View } from './view';
 import * as snd from './audio';
@@ -91,7 +92,7 @@ const OOPS = [
 const SPLAT = ['SPLASH!', 'SOAKED!', 'MOIST!', 'WASHED!'];
 const NICE = ['CLOSE!', 'TOO CLOSE!', 'SHOWING OFF!', 'STOP THAT!', 'ARE YOU INSANE?'];
 
-type Mode = 'title' | 'run' | 'dead';
+type Mode = 'title' | 'intro' | 'run' | 'dead';
 let view: View;
 await unpack(); // the sculpted models
 try { view = new View($<HTMLCanvasElement>('stage')); } catch { document.body.classList.remove('busy'); document.body.classList.add('no3d'); throw new Error('WebGL is not available'); }
@@ -193,21 +194,37 @@ function endTrial() { if (trial) { trial = null; $('teach').hidden = true; } }
 function tried(c: Class) { if (trial && c === cls) { endTrial(); quietUntil = clock; snd.sfx.near(2); } }
 function endLesson() { lesson = null; endTrial(); teach(null); $('ammo').classList.remove('on'); document.body.classList.remove('teaching'); }
 /** The tutorial. Finishing or skipping it goes straight into a real run. */
-function learn() { hunter = 'gulp'; waiting = true; view.hunt(hunter); start(); lesson = new Tutorial(cls); sim = lesson.sim; special(); document.body.classList.add('teaching'); $('radio').classList.remove('on'); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); quietUntil = 0; }
+function learn(film = false) { hunter = 'gulp'; waiting = true; view.hunt(hunter); start(film); lesson = new Tutorial(cls); sim = lesson.sim; special(); document.body.classList.add('teaching'); $('radio').classList.remove('on'); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); quietUntil = 0; }
 function graduate() { const first = !store.get('learned'); store.set('learned', 1); if (first) waiting = true; start(); }
 
-function start() {
+/** Seconds into the opening shot, and how fast it plays: a tap hurries it along. */
+let rolling = 0, hurry = 1;
+/** film: from the title screen the run begins with one long camera move. Not after a death, when all anyone wants is another go. */
+function start(film = false) {
   if (!waiting) draw(); waiting = false; closeAt = 0; tauntAt = 0; hushScene();
   endLesson();
   (document.activeElement as HTMLElement | null)?.blur?.(); // so Space shoots instead of pressing a hidden button
   snd.unlock(); snd.hush(); snd.setMuted(muted);
-  sim = new Sim(Math.floor(Math.random() * 2 ** 32), cls); prev.x = prev.y = prev.dist = 0; queue = []; log = []; acc = 0; reported = false; view.dress(cls); view.reset(); layers(); ammo(); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); snd.mood(null);
-  shown = 0; $('combo').hidden = true; timers(); $('report').hidden = true; $('scream').classList.remove('go'); $('pop').classList.remove('go'); mode = 'run'; paused = false; show(); snd.music(true); stepAt = 0;
+  sim = new Sim(Math.floor(Math.random() * 2 ** 32), cls); prev.x = prev.y = prev.dist = 0; queue = []; log = []; acc = 0; reported = false; view.dress(cls); if (film) view.depart(); else view.reset(); layers(); ammo(); $('alarm').classList.remove('go'); $('raid').classList.remove('go'); snd.mood(null);
+  shown = 0; $('combo').hidden = true; timers(); $('report').hidden = true; $('scream').classList.remove('go'); $('pop').classList.remove('go'); paused = false; stepAt = 0; special(); timers();
+  if (film) { mode = 'intro'; rolling = 0; hurry = 1; show(); snd.sfx.special('sniper'); } else begin();
+}
+/** The player has him from here. */
+function begin(film = false) {
+  mode = 'run'; show(); if (!film) { snd.music(true); view.peek(); }
   const first = store.get('deaths') === 0;
   if (store.get('learned')) placard(0, false);
-  $('boss').firstElementChild!.textContent = HUNT[hunter].name; view.peek(); snd.chaser(HUNTERS.indexOf(hunter)); radio(HUNT[hunter].hello, 2.2, 'hunter'); if (!first) snd.say('go', 0.1); else setTimeout(() => { if (mode === 'run') snd.say('go'); }, 350);
+  $('boss').firstElementChild!.textContent = HUNT[hunter].name; snd.chaser(HUNTERS.indexOf(hunter)); if (!film) radio(HUNT[hunter].hello, 2.2, 'hunter'); if (!first) snd.say('go', 0.1); else setTimeout(() => { if (mode === 'run') snd.say('go'); }, 350);
 }
 
+/** What happens along the opening shot, apart from the picture. */
+function opening(dt: number) {
+  const was = rolling, past = (at: number) => was < at && rolling >= at; rolling = Math.min(OPENING, rolling + dt * hurry);
+  if (past(LIGHTS)) { snd.sfx.clang(); view.bump(0.5); }
+  if (past(ROAR)) { const c = HUNT[hunter].cues; snd.cue(hunter === 'gulp' ? 'burp' : c[0][1]); view.bump(1); radio(HUNT[hunter].hello, 2.2, 'hunter'); navigator.vibrate?.(60); }
+  if (past(TURN)) { snd.sfx.jump(); snd.music(true); } if (rolling > TURN && (stepAt += dt * hurry * 9) > 2.3) { stepAt = 0; snd.sfx.foot(); } if (past(OPENING - 0.7)) view.peek();
+  if (clock > quietUntil) $('radio').classList.remove('on'); view.opening(sim, rolling, clock, dt * hurry); if (rolling >= OPENING - 0.5 / HZ) { acc = 1 / HZ; begin(true); } // already one step in, so the ground never stops
+}
 /** When it last said something because it was close. */
 let closeAt = 0;
 /** What was still going to be said and heard over a scene that has been skipped. */
@@ -322,10 +339,10 @@ function advance(dt: number) {
     { const n = sim.score.toLocaleString(), el = $('score'); if (el.textContent !== n) { el.textContent = n; el.dataset.pad = '00000'.slice(String(sim.score).length); } ($('boss').querySelector('i') as HTMLElement).style.setProperty('--k', (0.12 + sim.danger * 0.88).toFixed(2)); } if (clock > quietUntil) $('radio').classList.remove('on');
   } else if (mode === 'dead') {
     const before = deadFor; deadFor += dt; scene(before); view.death(sim, how, deadFor, clock, dt);
-  } else view.title(clock, dt);
+  } else if (mode === 'intro') opening(dt); else view.title(clock, dt);
 }
 
-function setPaused(p: boolean) { if (mode !== 'run' || p === paused) return; paused = p; acc = 0; queue = []; snd.suspend(p); $('about').hidden = !!lesson; $('p-how').textContent = `Fill the diamond with loot, then ${touch ? 'tap it, or double tap anywhere' : 'press E'}. If you get hit first, it goes off and saves you, but takes longer to refill.`; $('quit').querySelector('small')!.textContent = lesson || !p ? '' : `Your ${sim.score.toLocaleString()} points won't count`; show(); }
+function setPaused(p: boolean) { if (mode !== 'run' || p === paused) return; paused = p; acc = 0; queue = []; snd.suspend(p); $('about').hidden = !!lesson; $('p-how').textContent = `Fill the diamond with loot, then ${touch ? 'tap it, or double tap anywhere' : 'press E'}. If you get hit first, it goes off by itself and saves you.`; $('quit').querySelector('small')!.textContent = lesson || !p ? '' : `Your ${sim.score.toLocaleString()} points won't count`; show(); }
 /** Back to the menu in the middle of a run. Only a death writes a score down, so this one is gone: no best, no leaderboard. */
 function quit() {
   if (mode !== 'run') return; paused = false; acc = 0; queue = []; log = []; fingers.clear(); snd.suspend(false); snd.hush(); snd.music(false); snd.mood(null); endLesson();
@@ -336,7 +353,7 @@ function act(a: Act) {
   if (mode === 'run' && !paused && queue.length < 3) queue.push(a);
 }
 /** A tap or Enter: start, resume, or run again. */
-function go() { if (paused) setPaused(false); else if (mode === 'title' || (mode === 'dead' && deadFor > 0.6)) { if (store.get('learned')) start(); else learn(); } }
+function go() { if (paused) setPaused(false); else if (mode === 'intro') { if (rolling > 0.15) hurry = 4; } else if (mode === 'title' || (mode === 'dead' && deadFor > 0.6)) { const film = mode === 'title' && !view.calm; if (store.get('learned')) start(film); else learn(film); } }
 
 /** Seconds: Space shoots, so it does nothing for a while after he dies. Whoever was still shooting gets to see the scene. */
 const MASH = 2;
@@ -391,7 +408,7 @@ function label() { $('mute').textContent = muted ? 'Sound off' : 'Sound on'; $('
 $('mute').addEventListener('click', () => { toggleMute(); $('mute').blur(); });
 $('pause').addEventListener('click', () => { setPaused(!paused); $('pause').blur(); });
 for (const id of ['play', 'again', 'resume']) $(id).addEventListener('click', go);
-for (const b of document.querySelectorAll('.learn')) b.addEventListener('click', learn);
+for (const b of document.querySelectorAll('.learn')) b.addEventListener('click', () => learn());
 $('change').addEventListener('click', menu); $('quit').addEventListener('click', () => { quit(); $('quit').blur(); });
 $('skip').addEventListener('click', graduate);
 

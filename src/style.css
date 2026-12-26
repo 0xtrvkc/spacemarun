@@ -146,8 +146,11 @@ kbd { min-width: 24px; padding: 3px 6px; text-align: center; font: 600 14px/1.2 
 #paused { background: rgb(4 6 10 / .84); align-content: center; gap: 22px; grid-template-columns: minmax(0, 1fr); justify-items: center; } #paused h2 { margin: 0; font: 700 38px/1 var(--head); letter-spacing: .3em; text-indent: .3em; text-transform: uppercase; color: #fff; } #paused button { width: 250px; } #quit { margin-top: 14px; min-height: 62px; } #quit small { display: block; margin-top: 6px; font: 600 15px/1.1 var(--body); letter-spacing: .01em; text-transform: none; color: #ff9a8e; } #quit small:empty { display: none; }
 
 #title, #hud, #paused, #sorry { visibility: hidden; }
-[data-mode=title] #title, [data-mode=run] #hud, [data-mode=dead] #hud, [data-mode=paused] :is(#hud, #paused) { visibility: visible; }
-[data-mode=run] #mute, [data-mode=dead] :is(#pause, #combo, #powers, #ammo, #boss, #special), [data-mode=paused] :is(#pause, #radio, #boss, #special) { display: none; } [data-mode=dead]:has(#report:not([hidden])) #hud { visibility: hidden; }
+[data-mode=title] #title, [data-mode=intro] :is(#title, #radio), [data-mode=run] #hud, [data-mode=dead] #hud, [data-mode=paused] :is(#hud, #paused) { visibility: visible; }
+/* The opening shot: the menu fades, two black bars slide in, and out again when he can be steered. */
+#title { transition: opacity .3s; } [data-mode=intro] #title { opacity: 0; pointer-events: none; }
+#film i { position: fixed; left: 0; right: 0; height: 9vh; background: #000; pointer-events: none; transition: transform .45s ease; } #film i:first-child { top: 0; transform: translateY(-101%); } #film i:last-child { bottom: 0; transform: translateY(101%); } [data-mode=intro] #film i { transform: none; }
+[data-mode=intro] #mute, [data-mode=run] #mute, [data-mode=dead] :is(#pause, #combo, #powers, #ammo, #boss, #special), [data-mode=paused] :is(#pause, #radio, #boss, #special) { display: none; } [data-mode=dead]:has(#report:not([hidden])) #hud { visibility: hidden; }
 #skip, .teaching :is(#pause, #score, #hud-best, #vital, #combo, #powers, #boss) { display: none; } .teaching #skip { display: block; } .teaching #ammo:not(.on) { visibility: hidden; }
 [data-mode=dead] #radio { bottom: max(9vh, 62px) !important; }
 .no3d #sorry { visibility: visible; }

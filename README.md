@@ -64,3 +64,5 @@ The page never holds a key to anything. To take someone off the board, edit `sco
 ## Working on it
 
 `npm install`, then `npm run dev` to play, `npm run build` to pack it, `npm test` for the rules and the score service, and `node tests/play.mjs` to play the built page in a real browser (needs Chrome).
+
+The opening shot: Run on the title screen plays one unbroken camera move (`src/opening.ts` has the times and the path, `View.opening` draws it), from the line-up to his face, round him, and into the first frame of the run. The rules only start counting when it ends. A tap makes it four times as fast, and running again after a death skips it, as does a device set to reduce motion.

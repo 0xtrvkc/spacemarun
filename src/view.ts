@@ -1,6 +1,7 @@
 // Draws the game. Reads the Sim, never changes it.
 import * as T from 'three';
 import { C, ball, bead, box, card, drum, ease, fuse, mat, mix, painted, part, partsOf, pip, slab, solid, unit } from './build';
+import { LIGHTS, OPENING, ROAR, TURN, along, pacing, path, runUp, smooth, type Shot } from './opening';
 import { makeSentry, makeHero, type Hero } from './hero';
 import { CRYSTALS, caveFloor, caveWalls, closedSign } from './cave';
 import { CLASSES, TURRET, TURRET_LANDS, Sim, DROP, FALL, FLY_Y, HOLE_LONG, holeFrom, type Hole, SHAPE, laneNow, laneX, lead, type Class, type Death, type Faction, type Kind, type Obstacle, type Power, type Treasure } from './sim';
@@ -470,8 +471,9 @@ export class View {
   resize() {
     const w = innerWidth || 1, h = innerHeight || 1, a = w / h; this.portrait = a < 0.9;
     this.gl.setPixelRatio(this.ratio); this.gl.setSize(w, h, false); this.cam.aspect = a;
-    this.cam.fov = Math.min(84, Math.max(58, (2 * Math.atan(Math.tan((21 * Math.PI) / 180) / a) * 180) / Math.PI)); this.cam.updateProjectionMatrix();
+    if (this.film) this.film.shots[this.film.shots.length - 1] = { ...this.rest(), t: OPENING }; else { this.cam.fov = this.wide(); } this.cam.updateProjectionMatrix();
   }
+  private wide() { return Math.min(84, Math.max(58, (2 * Math.atan(Math.tan((21 * Math.PI) / 180) / (innerWidth / (innerHeight || 1))) * 180) / Math.PI)); }
   /** Puts everything away. A new run numbers its things from 0 again, so nothing old may stay out. */
   private clear() { this.live.clear(); for (const k in this.loot) this.loot[k as Treasure].count = 0; for (const set of [this.pools, this.gifts]) for (const p of Object.values(set) as Pool[]) p.keep(this.live); }
   bump(v: number) { if (!this.calm) this.shake = Math.max(this.shake, v); }
@@ -871,6 +873,51 @@ export class View {
     const low = this.path(dist - 5), ahead = this.path(dist + 3) - 0.4 * (this.path(dist) - low);
     this.cam.position.set(x * 0.62 + Math.sin(now * 71) * j * 0.3, low + (this.portrait ? 4.5 : 3.7) + this.lift * 2.6 + Math.sin(now * 57) * j * 0.3, this.portrait ? 6.6 : 5.6);
     this.cam.lookAt(this.look.set(x * 0.7, ahead + (this.portrait ? 0.9 : 0.7) + this.lift * 1.2, -7)); this.star.play(now, this.cam); this.pace(dt); this.gl.render(this.scene, this.cam);
+  }
+
+  // ---- the opening shot
+  private film: { shots: Shot[]; x: number; y: number; z: number; yaw: number; size: number; lit: boolean; who: { size: number; x: number; y: number; z: number } } | null = null;
+  /** Where the camera rests while he runs on the flat, in the middle lane. */
+  private rest(): Shot { const p = this.portrait; return { t: 0, at: new T.Vector3(0, p ? 4.5 : 3.7, p ? 6.6 : 5.6), to: new T.Vector3(0, p ? 0.9 : 0.7, -7), fov: this.wide() }; }
+  /** Remembers how the line-up looks right now, so that the shot can start from there. */
+  depart() {
+    const h = this.hero, p = h.root.position, i = CLASSES.indexOf(h.kind), y = this.spots[i].y, c = this.cam.position, b = this.beast(this.hunter).body, end = this.rest(), from: Shot = { t: 0, at: new T.Vector3(c.x - p.x, c.y - y, c.z - p.z), to: new T.Vector3(c.x - p.x, c.y - y, 0), fov: this.cam.fov };
+    this.film = { shots: path(from, end, p.x > 0.1 ? -1 : 1, this.portrait), x: p.x, y, z: p.z, yaw: Math.atan2(Math.sin(h.root.rotation.y), Math.cos(h.root.rotation.y)), size: h.root.scale.x, lit: false, who: { size: b.scale.x, x: b.position.x, y: b.position.y, z: b.position.z } }; this.joints = [];
+  }
+  /** Every joint follows its pose a little late, so that one pose flows into the next. */
+  private joints: { o: T.Object3D; q: T.Quaternion; p: T.Vector3 }[] = [];
+  private soften(k: number) {
+    const h = this.hero; if (!this.joints.length) this.joints = [h.body, h.torso, h.head, ...h.arms, ...h.legs, ...h.knees].map((o) => ({ o, q: o.quaternion.clone(), p: o.position.clone() }));
+    for (const j of this.joints) { j.o.quaternion.copy(j.q.slerp(j.o.quaternion, k)); j.o.position.copy(j.p.lerp(j.o.position, k)); }
+  }
+  /** t: seconds since Run was pressed. It ends exactly where play() takes over. */
+  opening(sim: Sim, t: number, now: number, dt: number) {
+    const f = this.film!, h = this.hero, b = this.beast(this.hunter), dark = t < LIGHTS;
+    if (!dark && !f.lit) { f.lit = true; this.reset(); this.cam.fov = 42; h.plate.visible = sim.plate; }
+    const ox = dark ? f.x : 0, oy = dark ? f.y : 0, oz = dark ? f.z : 0, go = pacing(t), turn = smooth((t - TURN) / 0.42), come = smooth(t / LIGHTS);
+    if (dark) { // still in the armoury
+      this.construct(); this.clear(); this.debris(0, now); CLASSES.forEach((kind, i) => { const o = this.made(kind); if (o !== h) this.stand(o, now + i); }); this.aura.scale.setScalar(4 * (1 - come));
+    } else {
+      const d = -runUp(t, sim.speed); this.world(sim, d, now); this.mood('station', Math.min(1, dt * 5)); this.blob.visible = true; this.blob.position.set(0, 0.02, 0); this.blob.scale.setScalar(1); this.ripple(0, 0, now); this.powers(sim, now, dt);
+    }
+    // Him: he comes to a stop, faces us, hears it, jumps round and legs it.
+    const step = smooth(1 - t / 0.5), hop = Math.sin(unit((t - TURN) / 0.36) * Math.PI) * 0.42;
+    if (go > 0) this.runPose(sim.speed * Math.max(0.25, go), dt, false, 0, 0.9 * (1 - go) + sim.danger * go, false, true); else if (step > 0.15) this.runPose(11 * step, dt, false, 0, 0, false, false); else this.stand(h, now);
+    if (!go) { h.head.rotation.y = smooth((t - ROAR - 0.06) / 0.2) * 1.15 * Math.sign(f.shots[1].at.x) * -1; h.head.rotation.x = -0.12 * smooth((t - 0.6) / 0.3); if (t > TURN) { h.arms[0].rotation.set(0, 0, -2.5); h.arms[1].rotation.set(0, 0, 2.5); } }
+    this.soften(Math.min(1, dt * mix(13, 90, smooth((t - OPENING + 0.7) / 0.5))));
+    h.root.position.set(ox, oy + hop + (dark ? 0.08 * (1 - come) : 0), oz); h.root.scale.setScalar(mix(f.size, 1, come)); h.root.rotation.set(0, f.yaw * (1 - smooth(t / 0.7)) + turn * Math.PI, 0); this.face = Math.PI;
+    if (!dark) { this.guns(sim, 0, 0, now); h.gun.quaternion.copy(h.rest); h.gun.position.copy(h.hand); h.gun.visible = true; }
+    // It: slides in behind him while the lights are out, leans in, and is left behind.
+    const lean = smooth((t - ROAR) / 0.22) * (1 - smooth((t - TURN - 0.1) / 0.5)), size = mix(f.who.size, f.who.size * (this.hunter === 'gulp' ? 0.62 : 1), come), up = this.hunter === 'gulp' ? 2.5 - 3.4 * size : -0.2; this.show(t < 2.55 ? this.hunter : null); b.idle(now * 1.6);
+    b.body.scale.setScalar(size * (1 + lean * 0.16)); b.body.position.set(mix(f.who.x, ox, come), mix(f.who.y, oy + up, come), mix(f.who.z, oz + (this.hunter === 'gulp' ? 6.6 : 10.5), come) - lean * 1.6 + go * go * 9);
+    // The power goes just before we get to him, and comes back with a bang.
+    const dip = dark ? 1 - 0.93 * smooth((t - LIGHTS + 0.24) / 0.2) : 1, flash = dark ? 0 : Math.max(0, 1 - (t - LIGHTS) / 0.5) * (Math.sin((t - LIGHTS) * 90) > -0.6 ? 1 : 0.35);
+    if (dark) { world.uFog.value.set(0x0b1a26).convertLinearToSRGB(); world.uLamp.value.set(0xe6f2ff).multiplyScalar(1.35 * dip); world.uSky.value.set(0x6d93ae).multiplyScalar(dip); world.uGround.value.set(0x3a4654).multiplyScalar(dip); world.uRib.value = 1; world.uRoof.value = this.spots[1].y + 3.4; }
+    this.skin.color.setScalar(dark ? 1.75 * mix(0.35, 1, dip) : mix(1.8 + flash * 0.9, 1, smooth((t - 2.2) / 1)));
+    this.peeking -= dt; { const close = this.peeking > 0 ? 0.4 : 0; this.bite += (close - this.bite) * Math.min(1, dt * 5); } this.shake = Math.max(0, this.shake - dt * 2.2); const j = this.shake * 0.12, cam = this.cam, at = (o: (s: Shot) => number) => along(f.shots, t, o), fov = at((s) => s.fov);
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); } this.setJaws(this.bite, now);
+    cam.position.set(ox + at((s) => s.at.x) + Math.sin(now * 71) * j, oy + at((s) => s.at.y) + Math.sin(now * 57) * j, oz + at((s) => s.at.z)); cam.up.set(0, 1, 0); cam.lookAt(this.look.set(ox + at((s) => s.to.x), oy + at((s) => s.to.y), oz + at((s) => s.to.z)));
+    this.gl.render(this.scene, cam); if (t >= OPENING - 0.01) { this.show(null); this.film = null; this.resize(); }
   }
 
   /** t: seconds since the end. Each death is its own little scene. */
